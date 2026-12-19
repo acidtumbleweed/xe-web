@@ -451,6 +451,7 @@ eq($started[0][1], '--app=https://open.spotify.com/playlist/1', 'a page of the s
 // Running: Chrome's SingletonLock is a link naming host-pid.
 symlink('host-' . getmypid(), "$spProfile/google-chrome/SingletonLock");
 eq($sites->View($sites->Get('open-spotify-com'))['running'], true, 'running while its lock names a live process');
+eq($sites->Running()['open-spotify-com'] ?? null, true, 'the cheap running map the page polls says so too');
 throws(fn() => $sites->ClearCache('open-spotify-com'), 409, 'no clearing while it runs');
 throws(fn() => $sites->Update('open-spotify-com', ['engine' => 'xe-web']), 409, 'no changing the engine while it runs');
 throws(fn() => $sites->Remove('open-spotify-com', false), 409, 'no taking out while it runs');

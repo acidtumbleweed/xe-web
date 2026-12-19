@@ -233,6 +233,15 @@ final class Sites
         ];
     }
 
+    /** Which sites are open right now: slug → bool. Cheap (no sizes): the page asks every few seconds. */
+    public function Running(): array
+    {
+        $out = [];
+        foreach ($this->registry->All() as $site)
+            $out[$site['slug']] = $this->IsRunning($site);
+        return $out;
+    }
+
     public function Get(string $slug): array
     {
         $site = Registry::ValidSlug($slug) ? $this->registry->Find($slug) : null;

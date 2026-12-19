@@ -61,7 +61,9 @@ curl), vanilla JS (no build step), phpxe pages compiled into build/. README.md h
   launcher shows the bar page again after a page's own full screen, so `view.fullscreen` off syncs by force. The page's CSP is `script-src 'self'; style-src 'self'`: no inline
   scripts or `style=""` attributes (set styles from JS).
 - **API** (`public/index.php`): POSTs need `X-Xe-Web: 1` + a loopback Host; errors are `Problem` (status) → JSON
-  `error`; every answer goes out through `Api::Send` after `Api::Guard()` (output buffered, warnings → `error_log`
+  `error`; `GET /api/running` (`Sites::Running`: slug → bool, no sizes) is what the manager polls every 3 s to keep
+  the open marks right (the full `/api/sites` every 15 s and on focus/visibility; never while a menu or an inline
+  form is in use: `listBusy()`); every answer goes out through `Api::Send` after `Api::Guard()` (output buffered, warnings → `error_log`
   (the launcher's php.log) + the answer's `warnings`, a fatal error → 500 `PHP stopped: …`, invalid UTF-8 substituted):
   the bundled PHP has no php.ini, so display_errors is on and anything printed would make a 200 that isn't JSON, which
   the pages' `api()` now reports as such instead of reading `{}`. Keep tests/api.test.php green. Everything the pages

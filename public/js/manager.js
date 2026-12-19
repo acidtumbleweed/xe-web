@@ -194,6 +194,11 @@ function humanOf(bytes) {
   return bytes + ' B';
 }
 
+/** Is something on the list being used (a menu, a rename, address or opens-with form)? Then a redraw would pull it away. */
+function listBusy() {
+  return Boolean(openMenu) || Boolean($('sites').querySelector('form'));
+}
+
 async function load() {
   try {
     const got = await api('/api/sites');
@@ -345,4 +350,26 @@ if (params.get('add')) {
   history.replaceState(null, '', '/');
 }
 load().then(() => { if ($('url').value && !lookup) doLookup(); });
-setInterval(() => { if (!document.hidden && !openMenu) load(); }, 15000);
+
+// Keeping up: which sites are open changes outside this page (a window closed, a site opened from the menu), so every
+// few seconds the page asks just that (cheap) and redraws the list when an answer differs from what it shows; the
+// whole list, sizes and all, every 15 seconds, and at once when the window comes back into view or gets the focus.
+let polling = false;
+async function pollRunning() {
+  if (document.hidden || polling || listBusy()) return;
+  polling = true;
+  try {
+    const { running } = await api('/api/running');
+    let changed = false;
+    for (const s of state.sites) {
+      const now = Boolean(running[s.slug]);
+      if (now !== Boolean(s.running)) { s.running = now; changed = true; }
+    }
+    if (changed && !listBusy()) renderSites();
+  } catch { /* the next tick asks again */ } finally { polling = false; }
+}
+setInterval(pollRunning, 3000);
+setInterval(() => { if (!document.hidden && !listBusy()) load(); }, 15000);
+const refreshNow = () => { if (!document.hidden && !listBusy()) load(); };
+document.addEventListener('visibilitychange', refreshNow);
+window.addEventListener('focus', refreshNow);

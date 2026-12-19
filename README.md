@@ -83,6 +83,8 @@ A site's window from the command line: `xe-web --profile=<site>` (the slug the m
   (`window.setBar`), the site's pages are views under it, and `view.newWindow` events (with `kind` popup or link)
   decide tab or window by `public/js/site.js`'s same-site rule (registrable domains: `mail.google.com` and
   `accounts.google.com` are one site, two `github.io` accounts are not).
+- The manager keeps its open marks right by asking `GET /api/running` every few seconds (cheap: no sizes) and
+  redrawing the list only when something changed; the whole list every 15 seconds and when the window gets the focus.
 - Changes are POSTs with a header only the app's own pages send (`X-Xe-Web: 1`), from this computer. The answers go
   through `src/Api.php`, so they stay JSON when PHP has something to say: a warning is logged (the launcher's
   `~/.cache/com.acidtumbleweed.xeweb/logs/php.log`) and listed in the answer's `warnings`, a fatal error is a 500

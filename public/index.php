@@ -51,6 +51,8 @@ if (str_starts_with($path, '/api/'))
             $answer = $sites->All() + ['args' => array_values(array_filter(Desktop::IsDesktop() ? Desktop::Args() : [], fn($a) => is_string($a) && App\Http::IsWeb($a)))];
         elseif ($method === 'GET' && $path === '/api/lookup')
             $answer = $sites->Lookup((string)($_GET['url'] ?? ''));
+        elseif ($method === 'GET' && $path === '/api/running')
+            $answer = ['running' => $sites->Running()];
         elseif ($method === 'GET' && $path === '/api/me')
         {
             $profile = Desktop::IsDesktop() ? Desktop::Profile() : ((string)($_GET['site'] ?? '') ?: null);
