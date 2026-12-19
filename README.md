@@ -71,15 +71,21 @@ A site's window from the command line: `xe-web --profile=<site>` (the slug the m
   app's own file (`PHPXE_APP_FILE`) with `--profile=<slug>` (detached), and talks to a running profile through
   phpxe-desktop's control socket (`app.activate`) to tell whether it's open and to bring it forward.
 - `src/Browsers.php` finds the browsers that can open a site in an app window (on the PATH, as a Flatpak export, as a
-  snap), knows which sites play protected media, starts each browser on its own profile for the site (Chromium
-  family: `--app= --user-data-dir= --class=`; Firefox: `--no-remote --profile` with a `user.js` and `userChrome.css`
-  that hide its toolbars and allow DRM; a Flatpak gets access to the folder), tells whether it's open (Chromium's
-  `SingletonLock`, Firefox's `lock`: links naming the process) and brings its window forward (xdotool or wmctrl, X11).
+  snap, or a script on the PATH that runs the snap, like Ubuntu's `/usr/bin/firefox`), knows which sites play
+  protected media, starts each browser on its own profile for the site (Chromium family: `--app= --user-data-dir=
+  --class=`; Firefox: `--profile` with a `user.js` and `userChrome.css` that hide its toolbars and allow DRM, and no
+  `--no-remote`, so a second start hands the address to the running instance; a Flatpak gets access to the folder),
+  tells whether it's open (Chromium's `SingletonLock`, Firefox's `lock`: links naming the process; a Flatpak by
+  `flatpak ps`), doesn't start it twice while it's still coming up, and brings its window forward (xdotool or
+  wmctrl, X11).
 - The bar (`public/js/bar.js`) is phpxe-desktop's **views**: the window's page takes the top 36 px
   (`window.setBar`), the site's pages are views under it, and `view.newWindow` events (with `kind` popup or link)
   decide tab or window by `public/js/site.js`'s same-site rule (registrable domains: `mail.google.com` and
   `accounts.google.com` are one site, two `github.io` accounts are not).
-- Changes are POSTs with a header only the app's own pages send (`X-Xe-Web: 1`), from this computer.
+- Changes are POSTs with a header only the app's own pages send (`X-Xe-Web: 1`), from this computer. The answers go
+  through `src/Api.php`, so they stay JSON when PHP has something to say: a warning is logged (the launcher's
+  `~/.cache/com.acidtumbleweed.xeweb/logs/php.log`) and listed in the answer's `warnings`, a fatal error is a 500
+  with the message, which the page shows.
 
 ## Developing
 

@@ -45,6 +45,8 @@ final class Browsers
 
     /** Where snaps are mounted (their commands resolve under it); tests point it elsewhere. */
     public static string $snapRoot = '/snap/';
+    /** How long a browser just started gets to make its lock before another start on the profile is allowed (a snap's first start takes a while). */
+    public const START_SECONDS = 15;
     private static ?array $found = null;
 
     /** The service a host is known to belong to, when it plays protected media; null otherwise. */
@@ -101,7 +103,7 @@ final class Browsers
             if ($path === null)
                 continue;
             $real = realpath($path) ?: $path;
-            if (str_starts_with($real, self::$snapRoot) || str_starts_with($path, rtrim(self::$snapRoot, '/') . '/bin/'))
+            if (str_starts_with($real, self::$snapRoot) || str_starts_with($path, rtrim(self::$snapRoot, '/') . '/bin/') || self::SnapLauncher($path))
                 return ['kind' => 'snap', 'program' => $path, 'snap' => $k['snap'] ?? basename($path)] + $base;
             return ['kind' => 'path', 'program' => $path] + $base;
         }
@@ -113,6 +115,21 @@ final class Browsers
                     return ['kind' => 'flatpak', 'program' => $k['flatpak']] + $base;
         }
         return null;
+    }
+
+    /**
+     * Is the command a script that runs a snap? Ubuntu's firefox package is one: /usr/bin/firefox is a shell script
+     * that runs /snap/bin/firefox. The browser is then the snap, with a snap's view of the home folder (no hidden
+     * folders like ~/.local), so its profile has to be in the snap's own area.
+     */
+    public static function SnapLauncher(string $path): bool
+    {
+        $size = @filesize($path);
+        if ($size === false || $size > 65536)
+            return false;
+        $text = (string)@file_get_contents($path, false, null, 0, 65536);
+        $bin = preg_quote(rtrim(self::$snapRoot, '/') . '/bin/', '~');
+        return str_starts_with($text, '#!') && preg_match('~(^|[\s"\'=(;])(' . $bin . '|snap\s+run\s)~', $text) === 1;
     }
 
     /** The first executable called $cmd on the PATH. */
@@ -146,13 +163,15 @@ final class Browsers
     /**
      * How to open $url in the browser's app window: its own profile in $dir, the window class $class (what the menu
      * entry's StartupWMClass names, so the dock groups it under the site's icon). A Flatpak is run with access to
-     * $dir. Firefox has no app mode: a separate instance on that profile, which Prepare() has made toolbar-less.
+     * $dir. Firefox has no app mode: an instance of its own on that profile, which Prepare() has made toolbar-less; run
+     * again on the same profile (no --no-remote), Firefox hands the address to that instance, which opens it as another
+     * window (its remote service is named after the profile, so the person's own Firefox is never involved).
      */
     public static function Argv(array $browser, string $dir, string $url, string $class): array
     {
         $program = $browser['kind'] === 'flatpak' ? ['flatpak', 'run', "--filesystem=$dir", $browser['program']] : [$browser['program']];
         if ($browser['family'] === 'firefox')
-            return [...$program, '--no-remote', '--class', $class, '--name', $class, '--profile', $dir, '--new-window', $url];
+            return [...$program, '--class', $class, '--name', $class, '--profile', $dir, '--new-window', $url];
         return [...$program, "--app=$url", "--user-data-dir=$dir", "--class=$class", '--no-first-run', '--no-default-browser-check'];
     }
 
@@ -182,12 +201,39 @@ final class Browsers
         file_put_contents("$dir/chrome/userChrome.css", "/* xe-web: an app window, without the tab strip and the toolbar. */\n#TabsToolbar, #nav-bar { visibility: collapse !important; }\n");
     }
 
-    /** Is the browser open on that profile? Chromium's SingletonLock and Firefox's lock are links naming the process. */
+    /**
+     * Is the browser open on that profile? Chromium's SingletonLock and Firefox's lock are links naming the process.
+     * A Flatpak's lock names the process as the sandbox numbers it, so there `flatpak ps` says whether the browser runs.
+     */
     public static function Running(array $browser, string $dir): bool
     {
         $lock = $browser['family'] === 'firefox' ? "$dir/lock" : "$dir/SingletonLock";
         $target = is_link($lock) ? readlink($lock) : false;
-        return is_string($target) && preg_match('/[-+](\d+)$/', $target, $m) && self::Alive((int)$m[1]);
+        if (!is_string($target) || !preg_match('/[-+](\d+)$/', $target, $m))
+            return false;
+        if (($browser['kind'] ?? '') === 'flatpak')
+            return self::FlatpakRunning($browser['program']);
+        return self::Alive((int)$m[1]);
+    }
+
+    /** Is a Flatpak app running (flatpak ps lists it)? */
+    private static function FlatpakRunning(string $id): bool
+    {
+        $flatpak = self::OnPath('flatpak');
+        return $flatpak !== null && in_array($id, preg_split('/\s+/', self::Output([$flatpak, 'ps', '--columns=application'])) ?: [], true);
+    }
+
+    /** Remembers that the browser was just started on that profile (Starting()). */
+    public static function MarkStarting(string $dir): void
+    {
+        @touch("$dir/.xe-web-starting");
+    }
+
+    /** Was the browser started on that profile in the last START_SECONDS, without a lock yet? Started again now, two instances would fight over the profile ("Firefox is already running, but is not responding"). */
+    public static function Starting(string $dir): bool
+    {
+        $t = @filemtime("$dir/.xe-web-starting");
+        return $t !== false && $t > time() - self::START_SECONDS;
     }
 
     private static function Alive(int $pid): bool

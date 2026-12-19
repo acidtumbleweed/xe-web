@@ -499,8 +499,10 @@ final class Sites
 
     /**
      * Opens a site in its browser's app window (the browser's own profile for it, made on the first start). Open
-     * already: its window comes forward where the desktop lets us (xdotool or wmctrl on X11); otherwise a Chromium
-     * browser gets the address as another app window, and Firefox (one instance per profile) is left as it is.
+     * already: its window comes forward where the desktop lets us (xdotool or wmctrl on X11); otherwise the address
+     * goes to the running browser, which opens it as another window (Chromium's app mode does; Firefox hands it to
+     * its instance on that profile). Started a moment ago and not up yet: left alone, so two instances never fight
+     * over the profile.
      */
     private function OpenInBrowser(array $site, ?string $url): array
     {
@@ -511,15 +513,19 @@ final class Sites
             throw new Problem("$name isn't installed here (or isn't on the PATH), so the site can't open. Install it, or change what the site opens with.", 409);
         }
         $class = $this->ClassOf($site['slug']);
+        $argv = Browsers::Argv($b, $b['dir'], $url ?? $site['url'], $class);
         if (Browsers::Running($b, $b['dir']))
         {
             if (Browsers::Activate($class))
                 return ['started' => false, 'activated' => true, 'note' => $url !== null ? 'The site is already open; its window came forward.' : null];
-            if ($b['family'] === 'firefox')
-                return ['started' => false, 'activated' => false, 'note' => "The site is already open in {$b['name']}."];
+            $this->launcher->Run($argv);
+            return ['started' => false, 'activated' => false, 'note' => "The site is already open in {$b['name']}; the address opened as another window."];
         }
+        if (Browsers::Starting($b['dir']))
+            return ['started' => false, 'activated' => false, 'note' => "{$b['name']} is still starting."];
         Browsers::Prepare($b, $b['dir']);
-        $this->launcher->Run(Browsers::Argv($b, $b['dir'], $url ?? $site['url'], $class));
+        Browsers::MarkStarting($b['dir']);
+        $this->launcher->Run($argv);
         return ['started' => true, 'activated' => false, 'note' => null];
     }
 

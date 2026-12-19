@@ -396,9 +396,28 @@ eq(Browsers::Protected('github.com'), null, 'an ordinary site');
 $chrome = Browsers::Find('google-chrome');
 eq(Browsers::Argv($chrome, '/p/google-chrome', 'https://open.spotify.com/', 'x.y.spotify'), ["$bin/google-chrome", '--app=https://open.spotify.com/', '--user-data-dir=/p/google-chrome', '--class=x.y.spotify', '--no-first-run', '--no-default-browser-check'], 'Chrome in app mode on its own profile');
 eq(Browsers::Argv(Browsers::Find('microsoft-edge'), '/p/edge', 'https://a.b/', 'c'), ['flatpak', 'run', '--filesystem=/p/edge', 'com.microsoft.Edge', '--app=https://a.b/', '--user-data-dir=/p/edge', '--class=c', '--no-first-run', '--no-default-browser-check'], 'a Flatpak with access to the profile folder');
-eq(Browsers::Argv(Browsers::Find('firefox'), '/p/firefox', 'https://a.b/', 'c'), ["$bin/firefox", '--no-remote', '--class', 'c', '--name', 'c', '--profile', '/p/firefox', '--new-window', 'https://a.b/'], 'Firefox as its own instance on the profile');
+eq(Browsers::Argv(Browsers::Find('firefox'), '/p/firefox', 'https://a.b/', 'c'), ["$bin/firefox", '--class', 'c', '--name', 'c', '--profile', '/p/firefox', '--new-window', 'https://a.b/'], 'Firefox as its own instance on the profile (no --no-remote: started again, it hands the address to that instance)');
 eq(Browsers::DataDir($chrome, '/profiles/s', 's'), '/profiles/s/google-chrome', 'the profile inside the site folder');
 eq(Browsers::DataDir(Browsers::Find('brave'), '/profiles/s', 's'), "$home/snap/brave/common/xe-web/s", 'a snap keeps it in its own area');
+// Ubuntu's /usr/bin/firefox is a shell script that runs the snap: the browser is the snap, with its profile in the snap's area.
+mkdir("$home/wrap", 0755, true);
+file_put_contents("$home/wrap/firefox", "#!/bin/sh\nif ! [ -x $home/snap-root/bin/firefox ]; then exit 1; fi\nexec $home/snap-root/bin/firefox \"\$@\"\n");
+chmod("$home/wrap/firefox", 0755);
+putenv("PATH=$home/wrap:$bin:$home/snap-root/bin");
+Browsers::Forget();
+eq([Browsers::Find('firefox')['kind'], Browsers::Find('firefox')['snap'], Browsers::Find('firefox')['program']], ['snap', 'firefox', "$home/wrap/firefox"], 'a script on the PATH that runs the snap counts as the snap');
+eq(Browsers::DataDir(Browsers::Find('firefox'), '/profiles/s', 's'), "$home/snap/firefox/common/xe-web/s", 'so its profile goes where the snap can write');
+eq(Browsers::SnapLauncher("$bin/google-chrome"), false, 'a plain script is not one');
+putenv("PATH=$bin:$home/snap-root/bin");
+Browsers::Forget();
+eq(Browsers::Find('firefox')['kind'], 'path', 'the real Firefox again');
+// A Flatpak's lock names the process as the sandbox numbers it (pid 2 is alive on any Linux): flatpak ps decides.
+mkdir("$home/edge-profile", 0755, true);
+symlink('host-2', "$home/edge-profile/SingletonLock");
+eq(Browsers::Running(Browsers::Find('microsoft-edge'), "$home/edge-profile"), false, 'a Flatpak with a lock but not in flatpak ps is not running');
+file_put_contents("$bin/flatpak", "#!/bin/sh\n[ \"\$1\" = ps ] && echo com.microsoft.Edge\nexit 0\n");
+eq(Browsers::Running(Browsers::Find('microsoft-edge'), "$home/edge-profile"), true, 'listed by flatpak ps: running');
+file_put_contents("$bin/flatpak", "#!/bin/sh\nexit 0\n");
 eq(DesktopEntry::Exec(['/a b/chrome', '--app=https://x.y/?a=1&b=2', '--user-data-dir=/p q/c', '--class=x.y']), '"/a b/chrome" "--app=https://x.y/?a=1&b=2" "--user-data-dir=/p q/c" --class=x.y', 'an Exec line: plain arguments bare, the rest quoted');
 
 $pages['https://open.spotify.com'] = ['url' => 'https://open.spotify.com/', 'type' => 'text/html', 'body' => '<html><head><title>Spotify – Web Player</title></head><body></body></html>'];
@@ -423,8 +442,12 @@ eq([$r['started'], $r['activated']], [true, false], 'started');
 eq($started, [["$bin/google-chrome", '--app=https://open.spotify.com/', "--user-data-dir=$spProfile/google-chrome", '--class=com.acidtumbleweed.xeweb.open-spotify-com', '--no-first-run', '--no-default-browser-check']], 'Chrome started in app mode');
 eq(is_dir("$spProfile/google-chrome"), true, 'the profile folder is made');
 $started = [];
+$r = $sites->Open('open-spotify-com', 'https://open.spotify.com/playlist/1');
+eq([$r['started'], $r['note'], $started], [false, 'Google Chrome is still starting.', []], 'opened again at once, before the browser has made its lock: not started twice (two instances would fight over the profile)');
+unlink("$spProfile/google-chrome/.xe-web-starting");
+$started = [];
 $sites->Open('open-spotify-com', 'https://open.spotify.com/playlist/1');
-eq($started[0][1], '--app=https://open.spotify.com/playlist/1', 'a page of the site opens there');
+eq($started[0][1], '--app=https://open.spotify.com/playlist/1', 'a page of the site opens there (the start a moment ago is over)');
 // Running: Chrome's SingletonLock is a link naming host-pid.
 symlink('host-' . getmypid(), "$spProfile/google-chrome/SingletonLock");
 eq($sites->View($sites->Get('open-spotify-com'))['running'], true, 'running while its lock names a live process');
@@ -433,7 +456,7 @@ throws(fn() => $sites->Update('open-spotify-com', ['engine' => 'xe-web']), 409, 
 throws(fn() => $sites->Remove('open-spotify-com', false), 409, 'no taking out while it runs');
 $started = [];
 $r = $sites->Open('open-spotify-com');
-eq([$r['started'], $r['activated'], count($started)], [true, false, 1], "a running Chrome whose window can't be brought forward (no X tools here) gets the address as another window");
+eq([$r['started'], $r['activated'], count($started), $r['note']], [false, false, 1, 'The site is already open in Google Chrome; the address opened as another window.'], "a running Chrome whose window can't be brought forward (no X tools here) gets the address as another window");
 unlink("$spProfile/google-chrome/SingletonLock");
 symlink('host-2147483000', "$spProfile/google-chrome/SingletonLock");
 eq($sites->View($sites->Get('open-spotify-com'))['running'], false, 'not running when the lock names a dead process');
@@ -465,8 +488,9 @@ symlink('127.0.1.1:+' . getmypid(), "$spProfile/firefox/lock");
 eq($sites->View($sites->Get('open-spotify-com'))['running'], true, 'Firefox running by its lock');
 $started = [];
 $r = $sites->Open('open-spotify-com');
-eq([$r['started'], $r['activated'], $started, $r['note']], [false, false, [], 'The site is already open in Firefox.'], "a running Firefox isn't started again (one instance per profile)");
+eq([$r['started'], $r['activated'], $started, $r['note']], [false, false, [["$bin/firefox", '--class', 'com.acidtumbleweed.xeweb.open-spotify-com', '--name', 'com.acidtumbleweed.xeweb.open-spotify-com', '--profile', "$spProfile/firefox", '--new-window', 'https://open.spotify.com/']], 'The site is already open in Firefox; the address opened as another window.'], "a running Firefox is run again without --no-remote: it hands the address to its instance on that profile");
 unlink("$spProfile/firefox/lock");
+unlink("$spProfile/firefox/.xe-web-starting");
 // Taking out with the data kept: the leftover remembers the browser and comes back with it.
 $sites->Remove('open-spotify-com', true);
 $left = $sites->All()['leftovers'];

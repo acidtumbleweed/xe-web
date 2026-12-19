@@ -30,19 +30,24 @@ curl), vanilla JS (no build step), phpxe pages compiled into build/. README.md h
 - **Engines** (record `engine` xe-web | browser + `browser` id; `Browsers`): a site that plays protected media
   (`Browsers::PROTECTED` host suffixes → `Lookup` `protected`) opens in an installed browser's app window (`KNOWN` in
   order of preference: Chrome, Brave, Edge, Vivaldi, Opera, Chromium, Firefox; found on the PATH, as a Flatpak export
-  (`flatpak` on the PATH + exports/bin/<id>) or a snap (its command resolves under `$snapRoot`); `Detected()`,
+  (`flatpak` on the PATH + exports/bin/<id>) or a snap (its command resolves under `$snapRoot`, or is a script that
+  runs the snap (`SnapLauncher`: Ubuntu's `/usr/bin/firefox`), so the profile goes where the snap can write); `Detected()`,
   memoized, `Forget()`; the page gets `Listed()` in `All()` `browsers`; `Engine()` validates adds/updates, 400). The
   browser's profile = `Browsers::DataDir`: `<profile>/<browser id>`, a snap's `~/snap/<name>/common/xe-web/<slug>`
   (the one place it may write; `DeleteData` deletes it only under `/xe-web/`). `Storage::Of/ClearCache` take it as
   `['dir', 'family']` (`Sites::BrowserStore`, from what's on disk when the browser is gone) with `BROWSER_CACHE` per
   family. Start = `Browsers::Argv` (Chromium `--app= --user-data-dir= --class=<WM class>` + no first run; Firefox
-  `--no-remote --class --name --profile --new-window` after `Prepare()` writes `user.js` + `chrome/userChrome.css`;
+  `--class --name --profile --new-window` after `Prepare()` writes `user.js` + `chrome/userChrome.css`, and never
+  `--no-remote`: Firefox's remote service is named after the profile, so a second start hands the address to the
+  instance on that profile, while `--no-remote` only gets the "already running, but is not responding" dialog;
   Flatpak `flatpak run --filesystem=<dir> <id>`) through `Launcher::Run` (detached, like Start); the menu entry's Exec
   is the same argv (`DesktopEntry::Exec`: program quoted, plain arguments bare; no installed command needed, so
   `canMenu` only matters for xe-web sites). Running = `Browsers::Running` (Chromium `SingletonLock` host-pid, Firefox
-  `lock` ip:+pid, the pid alive); activating = `Activate(class)` with xdotool, else wmctrl (X11 only); a running
-  Chromium that can't be brought forward gets the address as another window, Firefox (one instance per profile)
-  isn't started twice. A browser that's gone: `browserMissing`, `canStart` false, Open/menu 409; `Update` changes
+  `lock` ip:+pid, the pid alive; a Flatpak's pid is the sandbox's, so `flatpak ps` decides); activating =
+  `Activate(class)` with xdotool, else wmctrl (X11 only); a running browser that can't be brought forward is run again
+  and opens the address as another window (`Open` answers `started` false + a `note`); a browser started in the last
+  `START_SECONDS` without a lock yet (`MarkStarting`/`Starting`, `.xe-web-starting` in the profile) isn't started
+  again. A browser that's gone: `browserMissing`, `canStart` false, Open/menu 409; `Update` changes
   engine/browser only while the site is closed. Never copy or ship Widevine: the browser plays with its own.
 - **The bar page** (`pages/window.html` + `public/js/bar.js`): `/` with a profile, or `/window` for windows the bar
   opens itself. Tab-or-window = `site.js` `sameSite` against the installed site's address and the opener tab's
@@ -54,9 +59,12 @@ curl), vanilla JS (no build step), phpxe pages compiled into build/. README.md h
   launcher shows the bar page again after a page's own full screen, so `view.fullscreen` off syncs by force. The page's CSP is `script-src 'self'; style-src 'self'`: no inline
   scripts or `style=""` attributes (set styles from JS).
 - **API** (`public/index.php`): POSTs need `X-Xe-Web: 1` + a loopback Host; errors are `Problem` (status) → JSON
-  `error`. Everything the pages show is built with textContent (`el()` helpers): a site's name and description are
-  the site's own words.
-- Tests (must stay green): `composer test` = `tests/site.test.mjs` (Node) + `tests/sites.test.php` (fixtures, a fake
+  `error`; every answer goes out through `Api::Send` after `Api::Guard()` (output buffered, warnings → `error_log`
+  (the launcher's php.log) + the answer's `warnings`, a fatal error → 500 `PHP stopped: …`, invalid UTF-8 substituted):
+  the bundled PHP has no php.ini, so display_errors is on and anything printed would make a 200 that isn't JSON, which
+  the pages' `api()` now reports as such instead of reading `{}`. Keep tests/api.test.php green. Everything the pages
+  show is built with textContent (`el()` helpers): a site's name and description are the site's own words.
+- Tests (must stay green): `composer test` = `tests/site.test.mjs` (Node) + `tests/api.test.php` + `tests/sites.test.php` (fixtures, a fake
   transport and runner, a stand-in control socket). Browser check: `php -S 127.0.0.1:8190 -t public public/index.php`
   with HOME/XDG_* in a scratch folder. Window check: build with phpxe-desktop, run under xvfb, then `--profile=<slug>`.
 - Release: `.github/workflows/release.yml` on a `v*` tag (`bin/release.sh`), phpxe-update.yml for phpxe releases;

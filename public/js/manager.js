@@ -7,8 +7,12 @@ const $ = (id) => document.getElementById(id);
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Xe-Web': '1' }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
+  const text = await r.text();
+  let j = null;
+  try { j = JSON.parse(text); } catch { j = null; }
+  if (j === null || typeof j !== 'object') throw new Error(`The app answered ${r.status} with something that isn't JSON: ${text.trim().slice(0, 300) || '(nothing)'}`);
   if (!r.ok) throw new Error(j.error || r.statusText);
+  if (Array.isArray(j.warnings)) for (const w of j.warnings) console.warn('xe-web:', w);
   return j;
 }
 

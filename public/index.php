@@ -3,11 +3,13 @@
 /*
  * xe-web's front controller. Two pages: the manager (the app started on its own) and a site's window (the app started
  * with --profile=<slug>: a bar of tabs over the site), and the JSON API behind them. Changes are POSTs with a header
- * only this app's own pages send, from this computer.
+ * only this app's own pages send, from this computer. The API's answers go through App\Api, so they stay JSON when
+ * PHP has something to say (a warning or a fatal error would otherwise be printed into them).
  */
 
 use Acidtumbleweed\Phpxe\Assembly\AssemblyLoader;
 use Acidtumbleweed\Phpxe\Assembly\Pipeline\Import\PhpImporter;
+use App\Api;
 use App\Problem;
 use App\Sites;
 use Phpxe\Desktop\Desktop;
@@ -26,6 +28,7 @@ if (str_starts_with($path, '/api/'))
 {
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
+    Api::Guard();
     $method = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
     $body = [];
     if ($method === 'POST')
@@ -33,8 +36,7 @@ if (str_starts_with($path, '/api/'))
         $host = (string)preg_replace('/:\d+$/', '', strtolower((string)($_SERVER['HTTP_HOST'] ?? '')));
         if (($_SERVER['HTTP_X_XE_WEB'] ?? '') !== '1' || !in_array($host, ['127.0.0.1', 'localhost', '[::1]'], true))
         {
-            http_response_code(403);
-            echo json_encode(['error' => 'Not allowed.']);
+            Api::Send(['error' => 'Not allowed.'], 403);
             exit;
         }
         $body = json_decode((string)file_get_contents('php://input'), true);
@@ -86,17 +88,15 @@ if (str_starts_with($path, '/api/'))
         }
         if ($answer === null)
             throw new Problem('Not found.', 404);
-        echo json_encode($answer, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        Api::Send($answer);
     }
     catch (Problem $e)
     {
-        http_response_code($e->status);
-        echo json_encode(['error' => $e->getMessage()]);
+        Api::Send(['error' => $e->getMessage()], $e->status);
     }
     catch (Throwable $e)
     {
-        http_response_code(500);
-        echo json_encode(['error' => $e->getMessage()]);
+        Api::Send(['error' => Api::Thrown($e)], 500);
     }
     exit;
 }

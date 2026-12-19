@@ -11,6 +11,9 @@ final class Icons
 {
     /** The sizes the hicolor icon theme looks in (a folder named for any other size is never found). */
     public const SIZES = [16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256];
+    /** Pixels GD is asked to decode at most (4000 × 4000: far bigger than any icon, and uncompressed in memory). */
+    public const MAX_PIXELS = 16_000_000;
+
     public const FONTS = [
         '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
         '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf',
@@ -29,6 +32,9 @@ final class Icons
             return null;
         if (str_starts_with($bytes, "\x00\x00\x01\x00") || str_starts_with($bytes, "\x00\x00\x02\x00"))
             return self::Ico($bytes);
+        $size = @getimagesizefromstring($bytes);
+        if (is_array($size) && (int)$size[0] * (int)$size[1] > self::MAX_PIXELS)
+            return null;
         $im = @imagecreatefromstring($bytes);
         if ($im === false)
             return null;
