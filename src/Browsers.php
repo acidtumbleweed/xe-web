@@ -175,16 +175,23 @@ final class Browsers
         return [...$program, "--app=$url", "--user-data-dir=$dir", "--class=$class", '--no-first-run', '--no-default-browser-check'];
     }
 
-    /** Makes the profile folder. A Firefox profile gets the settings that make it an app window: no tab strip or toolbar, DRM allowed, no first-run pages. */
+    /**
+     * Makes the profile folder. A Firefox profile gets the settings that make it an app window, written on every
+     * start so an older profile picks up changes: the window manager's title bar (Firefox's own title bar is its tab
+     * strip, which is hidden here: with it went the window's buttons and the only place to drag it by), no tab strip
+     * or toolbar, DRM allowed, no first-run pages.
+     */
     public static function Prepare(array $browser, string $dir): void
     {
         if (!is_dir($dir))
             mkdir($dir, 0700, true);
-        if ($browser['family'] !== 'firefox' || is_file("$dir/user.js"))
+        if ($browser['family'] !== 'firefox')
             return;
         $prefs = [
-            '// Written by xe-web when this profile was made: an app window for one site.',
+            '// Written by xe-web on every start of this profile: an app window for one site. Firefox reads it each time it starts.',
             'user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);',
+            'user_pref("browser.tabs.inTitlebar", 0);',
+            'user_pref("browser.tabs.drawInTitlebar", false);',
             'user_pref("browser.shell.checkDefaultBrowser", false);',
             'user_pref("browser.startup.homepage_override.mstone", "ignore");',
             'user_pref("browser.aboutwelcome.enabled", false);',

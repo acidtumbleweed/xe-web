@@ -37,7 +37,9 @@ curl), vanilla JS (no build step), phpxe pages compiled into build/. README.md h
   (the one place it may write; `DeleteData` deletes it only under `/xe-web/`). `Storage::Of/ClearCache` take it as
   `['dir', 'family']` (`Sites::BrowserStore`, from what's on disk when the browser is gone) with `BROWSER_CACHE` per
   family. Start = `Browsers::Argv` (Chromium `--app= --user-data-dir= --class=<WM class>` + no first run; Firefox
-  `--class --name --profile --new-window` after `Prepare()` writes `user.js` + `chrome/userChrome.css`, and never
+  `--class --name --profile --new-window` after `Prepare()` writes `user.js` + `chrome/userChrome.css` (on every
+  start; `browser.tabs.inTitlebar` 0 = the window manager's title bar, since the tab strip, Firefox's own title bar
+  with the window's buttons, is hidden), and never
   `--no-remote`: Firefox's remote service is named after the profile, so a second start hands the address to the
   instance on that profile, while `--no-remote` only gets the "already running, but is not responding" dialog;
   Flatpak `flatpak run --filesystem=<dir> <id>`) through `Launcher::Run` (detached, like Start); the menu entry's Exec

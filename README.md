@@ -73,8 +73,9 @@ A site's window from the command line: `xe-web --profile=<site>` (the slug the m
 - `src/Browsers.php` finds the browsers that can open a site in an app window (on the PATH, as a Flatpak export, as a
   snap, or a script on the PATH that runs the snap, like Ubuntu's `/usr/bin/firefox`), knows which sites play
   protected media, starts each browser on its own profile for the site (Chromium family: `--app= --user-data-dir=
-  --class=`; Firefox: `--profile` with a `user.js` and `userChrome.css` that hide its toolbars and allow DRM, and no
-  `--no-remote`, so a second start hands the address to the running instance; a Flatpak gets access to the folder),
+  --class=`; Firefox: `--profile` with a `user.js` and `userChrome.css`, written on every start, that hide its
+  toolbars, give the window the window manager's title bar and allow DRM, and no `--no-remote`, so a second start
+  hands the address to the running instance; a Flatpak gets access to the folder),
   tells whether it's open (Chromium's `SingletonLock`, Firefox's `lock`: links naming the process; a Flatpak by
   `flatpak ps`), doesn't start it twice while it's still coming up, and brings its window forward (xdotool or
   wmctrl, X11).

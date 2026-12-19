@@ -479,11 +479,16 @@ eq([$u['engine'], $u['browser'], $u['browserName'], $u['browserMissing']], ['xe-
 eq(str_contains((string)file_get_contents($spEntry), "\nExec=" . DesktopEntry::Quote((string)$launcher->Command()) . " --profile=open-spotify-com\n"), true, 'the menu entry follows (xe-web\'s installed command with the profile)');
 $u = $sites->Update('open-spotify-com', ['engine' => 'browser', 'browser' => 'firefox']);
 eq($u['browserName'], 'Firefox', 'and to Firefox');
+mkdir("$spProfile/firefox", 0700, true);
+file_put_contents("$spProfile/firefox/user.js", "// written by an older xe-web\n");
 $started = [];
 $sites->Open('open-spotify-com');
 eq($started[0][0], "$bin/firefox", 'Firefox started');
 eq(is_file("$spProfile/firefox/user.js") && is_file("$spProfile/firefox/chrome/userChrome.css"), true, 'its profile is made an app window: no toolbars');
-eq(str_contains((string)file_get_contents("$spProfile/firefox/user.js"), 'user_pref("media.gmp-widevinecdm.enabled", true);'), true, 'protected media allowed');
+$userJs = (string)file_get_contents("$spProfile/firefox/user.js");
+eq(str_contains($userJs, 'user_pref("media.gmp-widevinecdm.enabled", true);'), true, 'protected media allowed');
+eq(str_contains($userJs, 'user_pref("browser.tabs.inTitlebar", 0);'), true, "the window manager's title bar, since Firefox's own (the tab strip) is hidden");
+eq(str_contains($userJs, 'older xe-web'), false, 'an older profile\'s user.js is written anew on each start');
 symlink('127.0.1.1:+' . getmypid(), "$spProfile/firefox/lock");
 eq($sites->View($sites->Get('open-spotify-com'))['running'], true, 'Firefox running by its lock');
 $started = [];
