@@ -7,6 +7,13 @@ dock grouping, and its own storage, separate from every other site and from your
 A [phpxe-desktop](https://github.com/acidtumbleweed/phpxe-desktop) app: PHP 8.2+, vanilla JS, no build step for the
 pages' scripts.
 
+![The manager: your sites, each with its icon, address and what it keeps on disk](docs/screenshots/sites.png)
+
+| | |
+|---|---|
+| ![A site in its own window, with tabs](docs/screenshots/window.png) | ![Adding a site: pick its icon and name](docs/screenshots/lookup.png) |
+| ![Taking a site out: keep its data or delete it](docs/screenshots/remove.png) | ![The manager in the dark](docs/screenshots/sites-dark.png) |
+
 ## What you get
 
 - **A manager window**: add sites, see each one's icon, address and what it keeps on disk (cache vs. site data),
