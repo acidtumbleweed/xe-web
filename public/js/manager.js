@@ -1,0 +1,278 @@
+// The manager page: look a site up, pick its icon and name, add it; the installed sites with what each keeps on disk;
+// open, rename, menu entry, new icon, clear cache, take out (keeping or deleting its data); the kept folders.
+// Everything on the page is built with textContent (a site's name and description are its own words).
+
+const $ = (id) => document.getElementById(id);
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Xe-Web': '1' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+function el(tag, attrs = {}, children = []) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children) if (c) e.append(c);
+  return e;
+}
+
+let toastTimer = 0;
+function toast(text, error = false) {
+  const t = $('toast');
+  t.textContent = text;
+  t.className = 'toast' + (error ? ' error' : '');
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, error ? 6000 : 3000);
+}
+
+function note(text, error = false) {
+  const n = $('note');
+  n.textContent = text || '';
+  n.className = 'note' + (error ? ' error' : '');
+  n.hidden = !text;
+}
+
+let state = { sites: [], leftovers: [], totals: null, canStart: true, canMenu: true, desktop: false };
+let lookup = null;      // the current lookup (GET /api/lookup) with the picked icon
+let openMenu = null;    // the site menu that's open
+
+function iconOf(site, cls = 'icon') {
+  if (site.icon) return el('div', { class: cls }, [el('img', { src: site.icon, alt: '' })]);
+  const d = el('div', { class: cls + ' letter', text: (site.name || '?').trim().charAt(0).toUpperCase() });
+  d.style.setProperty('--c', site.color || '#3b6fd6');
+  return d;
+}
+
+function storageLine(s) {
+  return el('div', { class: 'store' }, [
+    el('span', { text: s.storage.human.cache + ' cache' }),
+    el('span', { class: 'dot', text: '·' }),
+    el('span', { text: s.storage.human.data + ' site data' }),
+  ]);
+}
+
+function closeMenus() {
+  if (openMenu) { openMenu.remove(); openMenu = null; }
+}
+
+function siteCard(s) {
+  const info = el('div', { class: 'info' }, [
+    el('div', { class: 'name', text: s.name, title: s.description || s.url }),
+    el('div', { class: 'host', text: s.host + (s.menuEntry ? ' · in the menu' : '') }),
+    storageLine(s),
+  ]);
+  const openBtn = el('button', { class: 'small primary', type: 'button', text: s.running ? 'Show' : 'Open', onclick: () => act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/open`, {}), s.running ? '' : `Opening ${s.name}…`) });
+  const more = el('button', { class: 'more', type: 'button', title: 'More', 'aria-label': 'More', text: '⋯' });
+  const card = el('article', { class: 'card site', 'data-slug': s.slug }, [iconOf(s), info, el('div', { class: 'side' }, [s.running ? el('span', { class: 'state', title: 'Open now', text: '●' }) : null, openBtn, more])]);
+  more.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const was = openMenu && openMenu.parentElement === card;
+    closeMenus();
+    if (was) return;
+    const item = (label, fn, opts = {}) => el('button', { type: 'button', class: opts.danger ? 'danger' : null, disabled: opts.disabled, onclick: () => { closeMenus(); fn(); } }, [label]);
+    openMenu = el('div', { class: 'menu' }, [
+      item('Rename…', () => rename(card, s)),
+      item(s.menuEntry ? 'Take out of the applications menu' : 'Put in the applications menu', () => act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/update`, { menu: !s.menuEntry }), s.menuEntry ? 'Menu entry taken out' : 'Menu entry written'), { disabled: !s.menuEntry && !state.canMenu }),
+      item('Update icon and description', () => act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/refresh`, {}), 'Icon and description updated')),
+      item('Change the start address…', () => changeUrl(card, s)),
+      el('hr'),
+      item('Clear its cache', () => act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/clear`, {}), 'Cache cleared'), { disabled: s.running }),
+      item('Open in the browser', () => { if (window.phpxe) phpxe.shell.open(s.url); else window.open(s.url, '_blank', 'noopener'); }),
+      el('hr'),
+      item('Take out…', () => askRemove(s), { danger: true, disabled: s.running }),
+    ]);
+    card.append(openMenu);
+  });
+  return card;
+}
+
+function inlineForm(card, value, placeholder, save) {
+  const input = el('input', { type: 'text', value, placeholder, spellcheck: 'false' });
+  const form = el('form', { class: 'rename' }, [input, el('button', { class: 'small primary', type: 'submit', text: 'Save' }), el('button', { class: 'small', type: 'button', text: 'Cancel', onclick: () => form.remove() })]);
+  form.addEventListener('submit', (e) => { e.preventDefault(); form.remove(); save(input.value); });
+  card.append(form);
+  input.focus();
+  input.select();
+}
+
+function rename(card, s) {
+  inlineForm(card, s.name, 'Name', (name) => { if (name.trim() && name.trim() !== s.name) act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/update`, { name }), 'Renamed'); });
+}
+
+function changeUrl(card, s) {
+  inlineForm(card, s.url, 'https://…', (url) => { if (url.trim() && url.trim() !== s.url) act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/update`, { url }), 'Start address changed'); });
+}
+
+function leftoverCard(l) {
+  const info = el('div', { class: 'info' }, [
+    el('div', { class: 'name', text: l.name }),
+    el('div', { class: 'host', text: l.host || l.slug }),
+    storageLine(l),
+  ]);
+  const side = el('div', { class: 'side' }, [
+    l.url ? el('button', { class: 'small primary', type: 'button', text: 'Add back', onclick: () => act(() => api(`/api/leftovers/${encodeURIComponent(l.slug)}/restore`, {}), `${l.name} is back`) }) : null,
+    el('button', { class: 'small danger', type: 'button', text: 'Delete', onclick: () => { if (confirm(`Delete the data kept for ${l.name}? Its sign-ins and settings go for good.`)) act(() => api(`/api/leftovers/${encodeURIComponent(l.slug)}/remove`, {}), 'Deleted'); } }),
+  ]);
+  return el('article', { class: 'card site', 'data-slug': l.slug }, [iconOf(l), info, side]);
+}
+
+function renderSites() {
+  const sites = $('sites');
+  if (!state.sites.length) {
+    sites.replaceChildren(el('div', { class: 'empty', text: 'No sites yet. Type a site above and look it up: it gets its own window, icon, menu entry and storage.' }));
+  } else sites.replaceChildren(...state.sites.map(siteCard));
+  $('leftovers').hidden = !state.leftovers.length;
+  $('leftover-list').replaceChildren(...state.leftovers.map(leftoverCard));
+  const t = state.totals;
+  $('totals').replaceChildren(...[
+    el('span', { text: `${state.sites.length} site${state.sites.length === 1 ? '' : 's'}` }),
+    el('span', { text: `${t.human} on disk (${humanOf(t.cache)} cache, ${humanOf(t.data)} site data)` }),
+    state.canStart ? null : el('span', { text: 'This run can’t open sites (no app file: a development run).' }),
+  ].filter(Boolean));
+}
+
+function humanOf(bytes) {
+  if (bytes >= 1e9) return (bytes / 1e9).toFixed(2) + ' GB';
+  if (bytes >= 1e6) return (bytes / 1e6).toFixed(1) + ' MB';
+  if (bytes >= 1000) return Math.round(bytes / 1000) + ' KB';
+  return bytes + ' B';
+}
+
+async function load() {
+  try {
+    const got = await api('/api/sites');
+    state = got;
+    renderSites();
+    if (got.args && got.args.length && !lookup && !$('url').value) {
+      $('url').value = got.args[0];
+      doLookup();
+    }
+  } catch (e) {
+    note(e.message, true);
+  }
+}
+
+/** Runs a change, says so, and reloads the list. */
+async function act(fn, done) {
+  try {
+    const r = await fn();
+    if (done) toast(done);
+    if (r && r.note) toast(r.note);
+    await load();
+  } catch (e) {
+    toast(e.message, true);
+    await load();
+  }
+}
+
+// ---- Looking up and adding ----
+
+function renderLookup() {
+  const box = $('lookup');
+  if (!lookup) { box.hidden = true; box.replaceChildren(); return; }
+  const l = lookup;
+  const preview = el('img', { class: 'preview', src: iconUrl(l, l.pick), alt: '' });
+  const nameInput = el('input', { type: 'text', value: l.name, placeholder: 'Name', spellcheck: 'false' });
+  const menuCheck = el('input', { type: 'checkbox', id: 'menu-check', checked: state.canMenu, disabled: !state.canMenu });
+  const iconButtons = [...l.icons.map((i) => iconChoice(l, String(i.n), `${i.size} px`, preview)), iconChoice(l, 'letter', 'Letter', preview)];
+  const addBtn = el('button', { class: 'primary', type: 'button', text: l.existing ? 'Add another copy' : 'Add' });
+  addBtn.addEventListener('click', async () => {
+    addBtn.disabled = true;
+    try {
+      const site = await api('/api/sites', { lookup: l.id, icon: l.pick, name: nameInput.value, url: l.url, menu: menuCheck.checked });
+      lookup = null;
+      renderLookup();
+      $('url').value = '';
+      toast(site.reused ? `${site.name} is back, with the data kept for it.` : `${site.name} added.`);
+      await load();
+    } catch (e) {
+      toast(e.message, true);
+      addBtn.disabled = false;
+    }
+  });
+  box.replaceChildren(...[
+    el('div', { class: 'head' }, [preview, el('div', {}, [el('h2', { text: l.name }), el('div', { class: 'host', text: l.url })])]),
+    l.description ? el('p', { class: 'muted', text: l.description }) : null,
+    l.fetched ? null : el('p', { class: 'warn', text: 'The page couldn’t be loaded, so there’s only what the address says. You can still add it.' }),
+    l.existing ? el('p', { class: 'muted', text: `Already added as “${l.existing.name}”. Another copy has its own sign-ins and storage.` }) : null,
+    el('div', { class: 'field' }, [el('span', { class: 'lbl', text: 'Icon' }), el('div', { class: 'icons' }, iconButtons)]),
+    el('div', { class: 'field' }, [el('label', { class: 'lbl', for: 'name-input', text: 'Name' }), nameInput]),
+    el('label', { class: 'check' }, [menuCheck, el('span', { text: state.canMenu ? 'Put it in the applications menu' : 'Menu entries need the installed app (this is a development run)' })]),
+    el('div', { class: 'actions' }, [addBtn, el('button', { class: 'plain', type: 'button', text: 'Cancel', onclick: () => { lookup = null; renderLookup(); } })]),
+  ].filter(Boolean));
+  nameInput.id = 'name-input';
+  box.hidden = false;
+}
+
+function iconUrl(l, pick) {
+  return `/icon?lookup=${encodeURIComponent(l.id)}&n=${encodeURIComponent(pick)}`;
+}
+
+function iconChoice(l, n, label, preview) {
+  const b = el('button', { type: 'button', 'aria-pressed': String(l.pick === n) }, [el('img', { src: iconUrl(l, n), alt: '' }), el('span', { text: label })]);
+  b.addEventListener('click', () => {
+    l.pick = n;
+    preview.src = iconUrl(l, n);
+    for (const x of b.parentElement.children) x.setAttribute('aria-pressed', String(x === b));
+  });
+  return b;
+}
+
+async function doLookup() {
+  const input = $('url').value.trim();
+  if (!input) return;
+  const btn = $('lookup-btn');
+  btn.disabled = true;
+  btn.textContent = 'Looking…';
+  note('');
+  try {
+    const l = await api('/api/lookup?url=' + encodeURIComponent(input));
+    l.pick = l.icons.length ? String(l.icons[0].n) : 'letter';
+    lookup = l;
+    renderLookup();
+  } catch (e) {
+    note(e.message, true);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Look up';
+  }
+}
+
+// ---- Taking a site out ----
+
+function askRemove(s) {
+  const d = $('remove-dialog');
+  $('remove-title').textContent = `Take ${s.name} out?`;
+  $('remove-text').textContent = 'Its window, menu entry and icon go. Its data (sign-ins, settings, cache) can stay in a folder, so adding the site again brings them back.';
+  $('remove-storage').textContent = `${s.storage.human.data} of site data and ${s.storage.human.cache} of cache.`;
+  const done = async (keepData) => {
+    d.close();
+    await act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/remove`, { keepData }), keepData ? `${s.name} taken out; its data is kept.` : `${s.name} taken out.`);
+  };
+  $('remove-keep').onclick = () => done(true);
+  $('remove-all').onclick = () => done(false);
+  $('remove-cancel').onclick = () => d.close();
+  d.showModal();
+}
+
+// ---- Start ----
+
+$('add').addEventListener('submit', (e) => { e.preventDefault(); doLookup(); });
+document.addEventListener('click', (e) => { if (openMenu && !openMenu.contains(e.target)) closeMenus(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenus(); });
+
+const params = new URLSearchParams(location.search);
+if (params.get('add')) {
+  $('url').value = params.get('add');
+  history.replaceState(null, '', '/');
+}
+load().then(() => { if ($('url').value && !lookup) doLookup(); });
+setInterval(() => { if (!document.hidden && !openMenu) load(); }, 15000);

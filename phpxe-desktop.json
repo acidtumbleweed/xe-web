@@ -1,0 +1,65 @@
+{
+    "id": "com.acidtumbleweed.xeweb",
+    "name": "xe-web",
+    "version": "0.1.0",
+    "description": "Web sites as desktop apps: each with its own window, tabs, icon, menu entry and storage, managed in one place.",
+    "docroot": "public",
+    "entry": "public/index.php",
+    "php": {
+        "version": ">=8.2",
+        "extensions": [
+            "json",
+            "gd",
+            "dom",
+            "mbstring"
+        ]
+    },
+    "window": {
+        "width": 1000,
+        "height": 700,
+        "minWidth": 420,
+        "minHeight": 300,
+        "icon": "icon.png",
+        "background": "#f4f3ef"
+    },
+    "requires": {
+        "phpxe-desktop": ">=0.5.26"
+    },
+    "build": {
+        "mode": "bundled",
+        "protect": "pack",
+        "before": [
+            "vendor/bin/phpxe build pages build --config=phpxe.json --format=php"
+        ],
+        "exclude": [
+            "*.md",
+            "tests/",
+            "pages/",
+            "composer.lock",
+            "storage/",
+            "dist/",
+            "bin/",
+            "docs/"
+        ]
+    },
+    "dev": {
+        "watch": [
+            "pages",
+            "components",
+            "src",
+            "public"
+        ],
+        "run": [
+            "vendor/bin/phpxe build pages build --config=phpxe.json --format=php"
+        ]
+    },
+    "install": {
+        "prompt": true,
+        "command": "xe-web",
+        "categories": [
+            "Network",
+            "Utility"
+        ],
+        "openUrl": "/?add={path}"
+    }
+}

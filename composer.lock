@@ -1,0 +1,133 @@
+{
+    "_readme": [
+        "This file locks the dependencies of your project to a known state",
+        "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
+        "This file is @generated automatically"
+    ],
+    "content-hash": "0aa566efaaf76cbb6f2eb04eae4906c6",
+    "packages": [
+        {
+            "name": "acidtumbleweed/phpxe",
+            "version": "dev-main",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/acidtumbleweed/phpxe.git",
+                "reference": "a4fd749b4930c34b12f911cec330dd9d32768c94"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/acidtumbleweed/phpxe/zipball/a4fd749b4930c34b12f911cec330dd9d32768c94",
+                "reference": "a4fd749b4930c34b12f911cec330dd9d32768c94",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.2"
+            },
+            "replace": {
+                "acidtumbleweed/phpxe-assembly": "self.version",
+                "acidtumbleweed/phpxe-compiler": "self.version",
+                "acidtumbleweed/phpxe-parser": "self.version"
+            },
+            "require-dev": {
+                "acidtumbleweed/phpxe-bulma": "dev-main",
+                "phpunit/phpunit": "^11.0"
+            },
+            "default-branch": true,
+            "bin": [
+                "packages/compiler/bin/phpxe"
+            ],
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Acidtumbleweed\\Phpxe\\Assembly\\": "packages/assembly/src/",
+                    "Acidtumbleweed\\Phpxe\\Parser\\": "packages/parser/src/",
+                    "Acidtumbleweed\\Phpxe\\Compiler\\": "packages/compiler/src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Acidtumbleweed\\Phpxe\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "phpunit"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "acidtumbleweed",
+                    "email": "54566296+acidtumbleweed@users.noreply.github.com"
+                }
+            ],
+            "description": "phpxe (PHP Executable): HTML components compiled ahead of time. Contains the assembly (runtime), parser and compiler libraries. Plugins live in their own packages, like acidtumbleweed/phpxe-bulma.",
+            "support": {
+                "source": "https://github.com/acidtumbleweed/phpxe/tree/v0.1.9",
+                "issues": "https://github.com/acidtumbleweed/phpxe/issues"
+            },
+            "time": "2026-12-19T03:52:35+00:00"
+        },
+        {
+            "name": "acidtumbleweed/phpxe-desktop",
+            "version": "dev-main",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/acidtumbleweed/phpxe-desktop.git",
+                "reference": "f4ae42efa9378043080c52141c59678fb7e5fe62"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/acidtumbleweed/phpxe-desktop/zipball/f4ae42efa9378043080c52141c59678fb7e5fe62",
+                "reference": "f4ae42efa9378043080c52141c59678fb7e5fe62",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.2"
+            },
+            "default-branch": true,
+            "type": "library",
+            "autoload": {
+                "psr-4": {
+                    "Phpxe\\Desktop\\": "php/src/"
+                }
+            },
+            "archive": {
+                "exclude": [
+                    "/launcher",
+                    "/examples",
+                    "/docs",
+                    "/.github",
+                    "/guide"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "description": "PHP side of phpxe-desktop: talk to the app's windows and the OS (dialogs, notifications, clipboard, windows) from a phpxe app running as a desktop app.",
+            "support": {
+                "source": "https://github.com/acidtumbleweed/phpxe-desktop/tree/v0.5.26",
+                "issues": "https://github.com/acidtumbleweed/phpxe-desktop/issues"
+            },
+            "time": "2026-12-19T05:49:25+00:00"
+        }
+    ],
+    "packages-dev": [],
+    "aliases": [],
+    "minimum-stability": "dev",
+    "stability-flags": {
+        "acidtumbleweed/phpxe": 20,
+        "acidtumbleweed/phpxe-desktop": 20
+    },
+    "prefer-stable": true,
+    "prefer-lowest": false,
+    "platform": {
+        "php": ">=8.2",
+        "ext-gd": "*",
+        "ext-dom": "*"
+    },
+    "platform-dev": {},
+    "plugin-api-version": "2.6.0"
+}
