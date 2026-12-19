@@ -5,8 +5,8 @@ namespace App;
 /**
  * Starting a site: xe-web's own file (Desktop::AppFile(), PHPXE_APP_FILE) with --profile=<slug>, which phpxe-desktop
  * runs as a separate instance (its own windows, storage and WM class); a second start of a running profile goes to its
- * window. Programs are argv lists (never a shell), started on their own (setsid) in an environment without this
- * run's PHPXE_* variables. While developing (`phpxe-desktop run`, no file) it runs the tool on the project instead.
+ * window. Programs (xe-web itself, or a site's browser: Run()) are argv lists (never a shell), started on their own
+ * (setsid) in an environment without this run's PHPXE_* variables. While developing (`phpxe-desktop run`, no file) it runs the tool on the project instead.
  * Tests set $runner = fn(array $argv): bool.
  */
 final class Launcher
@@ -63,6 +63,12 @@ final class Launcher
         $argv = $this->Argv($profile, $page);
         if ($argv === null)
             throw new \RuntimeException('xe-web doesn\'t know its own file here, so it can\'t start a site. Run the built app (or install it).');
+        $this->Run($argv);
+    }
+
+    /** Starts any program (an argv list, never a shell) on its own: detached, without this run's PHPXE_* variables. Throws when it can't. */
+    public function Run(array $argv): void
+    {
         if (self::$runner)
         {
             if (!(self::$runner)($argv))

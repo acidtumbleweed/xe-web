@@ -17,6 +17,7 @@ use App\Problem;
 use App\Registry;
 use App\SiteInfo;
 use App\Sites;
+use App\Browsers;
 use App\Storage;
 
 $passed = 0;
@@ -362,6 +363,149 @@ $sites->RemoveLeftover('old-site');
 eq(is_dir("$home/.local/share/com.acidtumbleweed.xeweb/profiles/old-site"), false, 'the leftover is deleted');
 throws(fn() => $sites->Add(['lookup' => 'nope']), 400, 'a stale lookup');
 throws(fn() => $sites->Add(['lookup' => $l3['id'], 'icon' => '99']), 400, 'an icon that is not there');
+
+// ---- Browsers: sites that play protected media open in an installed browser's app window ----
+// Fakes: Chrome and Firefox on the PATH, Brave as a snap (its command under the snap root), Edge as a Flatpak export.
+$bin = "$home/bin";
+mkdir($bin, 0755, true);
+foreach (['google-chrome', 'firefox', 'flatpak'] as $cmd)
+{
+    file_put_contents("$bin/$cmd", "#!/bin/sh\nexit 0\n");
+    chmod("$bin/$cmd", 0755);
+}
+mkdir("$home/snap-root/bin", 0755, true);
+file_put_contents("$home/snap-root/bin/brave", "#!/bin/sh\nexit 0\n");
+chmod("$home/snap-root/bin/brave", 0755);
+mkdir("$home/.local/share/flatpak/exports/bin", 0755, true);
+file_put_contents("$home/.local/share/flatpak/exports/bin/com.microsoft.Edge", '');
+$oldPath = (string)getenv('PATH');
+putenv("PATH=$bin:$home/snap-root/bin");
+Browsers::$snapRoot = "$home/snap-root/";
+Browsers::Forget();
+eq(array_column(Browsers::Detected(), 'id'), ['google-chrome', 'brave', 'microsoft-edge', 'firefox'], 'the browsers found, in order of preference');
+eq(array_column(Browsers::Detected(), 'kind'), ['path', 'snap', 'flatpak', 'path'], 'how each is installed');
+eq(Browsers::Find('google-chrome')['program'], "$bin/google-chrome", 'the command found');
+eq(Browsers::Find('brave')['snap'], 'brave', 'the snap known by name');
+eq(Browsers::Find('microsoft-edge')['program'], 'com.microsoft.Edge', 'a Flatpak by its id');
+eq(Browsers::Find('vivaldi'), null, 'one that is not here');
+eq(array_column(Browsers::Listed(), 'drm'), ['yes', 'yes', 'yes', 'fetches'], 'what the page is told about protected media');
+eq(Browsers::Protected('open.spotify.com'), 'Spotify', 'a protected-media host');
+eq(Browsers::Protected('www.netflix.com'), 'Netflix', 'another');
+eq(Browsers::Protected('notspotify.com'), null, 'a suffix match needs the dot');
+eq(Browsers::Protected('github.com'), null, 'an ordinary site');
+$chrome = Browsers::Find('google-chrome');
+eq(Browsers::Argv($chrome, '/p/google-chrome', 'https://open.spotify.com/', 'x.y.spotify'), ["$bin/google-chrome", '--app=https://open.spotify.com/', '--user-data-dir=/p/google-chrome', '--class=x.y.spotify', '--no-first-run', '--no-default-browser-check'], 'Chrome in app mode on its own profile');
+eq(Browsers::Argv(Browsers::Find('microsoft-edge'), '/p/edge', 'https://a.b/', 'c'), ['flatpak', 'run', '--filesystem=/p/edge', 'com.microsoft.Edge', '--app=https://a.b/', '--user-data-dir=/p/edge', '--class=c', '--no-first-run', '--no-default-browser-check'], 'a Flatpak with access to the profile folder');
+eq(Browsers::Argv(Browsers::Find('firefox'), '/p/firefox', 'https://a.b/', 'c'), ["$bin/firefox", '--no-remote', '--class', 'c', '--name', 'c', '--profile', '/p/firefox', '--new-window', 'https://a.b/'], 'Firefox as its own instance on the profile');
+eq(Browsers::DataDir($chrome, '/profiles/s', 's'), '/profiles/s/google-chrome', 'the profile inside the site folder');
+eq(Browsers::DataDir(Browsers::Find('brave'), '/profiles/s', 's'), "$home/snap/brave/common/xe-web/s", 'a snap keeps it in its own area');
+eq(DesktopEntry::Exec(['/a b/chrome', '--app=https://x.y/?a=1&b=2', '--user-data-dir=/p q/c', '--class=x.y']), '"/a b/chrome" "--app=https://x.y/?a=1&b=2" "--user-data-dir=/p q/c" --class=x.y', 'an Exec line: plain arguments bare, the rest quoted');
+
+$pages['https://open.spotify.com'] = ['url' => 'https://open.spotify.com/', 'type' => 'text/html', 'body' => '<html><head><title>Spotify – Web Player</title></head><body></body></html>'];
+$ls = $sites->Lookup('open.spotify.com');
+eq($ls['protected'], 'Spotify', 'the lookup says the site plays protected media');
+eq($l3['protected'], null, 'an ordinary site has none');
+throws(fn() => $sites->Add(['lookup' => $ls['id'], 'icon' => 'letter', 'engine' => 'browser', 'browser' => 'vivaldi']), 400, 'a browser that is not installed');
+throws(fn() => $sites->Add(['lookup' => $ls['id'], 'icon' => 'letter', 'engine' => 'tabs']), 400, 'an engine that is not one');
+$sp = $sites->Add(['lookup' => $ls['id'], 'icon' => 'letter', 'name' => 'Spotify', 'menu' => true, 'engine' => 'browser', 'browser' => 'google-chrome']);
+eq([$sp['slug'], $sp['engine'], $sp['browser'], $sp['browserName'], $sp['browserMissing'], $sp['canStart']], ['open-spotify-com', 'browser', 'google-chrome', 'Google Chrome', false, true], 'added to open in Chrome');
+$spProfile = "$home/.local/share/com.acidtumbleweed.xeweb/profiles/open-spotify-com";
+$spEntry = "$home/.local/share/applications/com.acidtumbleweed.xeweb.open-spotify-com.desktop";
+eq($sp['menuEntry'], true, 'a menu entry');
+$desktop = (string)file_get_contents($spEntry);
+eq(str_contains($desktop, "\nExec=\"$bin/google-chrome\" --app=https://open.spotify.com/ --user-data-dir=$spProfile/google-chrome --class=com.acidtumbleweed.xeweb.open-spotify-com --no-first-run --no-default-browser-check\n"), true, 'its Exec starts Chrome in app mode on its own profile');
+eq(str_contains($desktop, "\nStartupWMClass=com.acidtumbleweed.xeweb.open-spotify-com\n"), true, 'the class the browser window gets');
+eq(json_decode((string)file_get_contents("$spProfile/site.json"), true)['browser'], 'google-chrome', 'the folder remembers the browser');
+// Opening: the browser starts on a profile folder made for it; a page of the site opens there.
+$started = [];
+$r = $sites->Open('open-spotify-com');
+eq([$r['started'], $r['activated']], [true, false], 'started');
+eq($started, [["$bin/google-chrome", '--app=https://open.spotify.com/', "--user-data-dir=$spProfile/google-chrome", '--class=com.acidtumbleweed.xeweb.open-spotify-com', '--no-first-run', '--no-default-browser-check']], 'Chrome started in app mode');
+eq(is_dir("$spProfile/google-chrome"), true, 'the profile folder is made');
+$started = [];
+$sites->Open('open-spotify-com', 'https://open.spotify.com/playlist/1');
+eq($started[0][1], '--app=https://open.spotify.com/playlist/1', 'a page of the site opens there');
+// Running: Chrome's SingletonLock is a link naming host-pid.
+symlink('host-' . getmypid(), "$spProfile/google-chrome/SingletonLock");
+eq($sites->View($sites->Get('open-spotify-com'))['running'], true, 'running while its lock names a live process');
+throws(fn() => $sites->ClearCache('open-spotify-com'), 409, 'no clearing while it runs');
+throws(fn() => $sites->Update('open-spotify-com', ['engine' => 'xe-web']), 409, 'no changing the engine while it runs');
+throws(fn() => $sites->Remove('open-spotify-com', false), 409, 'no taking out while it runs');
+$started = [];
+$r = $sites->Open('open-spotify-com');
+eq([$r['started'], $r['activated'], count($started)], [true, false, 1], "a running Chrome whose window can't be brought forward (no X tools here) gets the address as another window");
+unlink("$spProfile/google-chrome/SingletonLock");
+symlink('host-2147483000', "$spProfile/google-chrome/SingletonLock");
+eq($sites->View($sites->Get('open-spotify-com'))['running'], false, 'not running when the lock names a dead process');
+unlink("$spProfile/google-chrome/SingletonLock");
+// Storage: the browser's cache folders count as cache, the rest as site data.
+mkdir("$spProfile/google-chrome/Default/Cache", 0775, true);
+file_put_contents("$spProfile/google-chrome/Default/Cache/f", str_repeat('c', 4000));
+mkdir("$spProfile/google-chrome/Default/Service Worker/CacheStorage", 0775, true);
+file_put_contents("$spProfile/google-chrome/Default/Service Worker/CacheStorage/f", str_repeat('c', 1000));
+file_put_contents("$spProfile/google-chrome/Default/Cookies", str_repeat('k', 2500));
+$v = $sites->View($sites->Get('open-spotify-com'));
+eq($v['storage']['cache'], 5000, "the browser's cache folders");
+eq($v['storage']['data'] - (filesize("$spProfile/icon.png") + filesize("$spProfile/site.json")), 2500, 'the rest is site data');
+$cleared = $sites->ClearCache('open-spotify-com');
+eq($cleared['storage']['cache'], 0, 'the cache is gone');
+eq(is_file("$spProfile/google-chrome/Default/Cookies"), true, 'the sign-ins stay');
+// Changing what opens it: back to xe-web's window (the menu entry follows), then Firefox.
+$u = $sites->Update('open-spotify-com', ['engine' => 'xe-web']);
+eq([$u['engine'], $u['browser'], $u['browserName'], $u['browserMissing']], ['xe-web', null, null, false], "back to xe-web's own window");
+eq(str_contains((string)file_get_contents($spEntry), "\nExec=" . DesktopEntry::Quote((string)$launcher->Command()) . " --profile=open-spotify-com\n"), true, 'the menu entry follows (xe-web\'s installed command with the profile)');
+$u = $sites->Update('open-spotify-com', ['engine' => 'browser', 'browser' => 'firefox']);
+eq($u['browserName'], 'Firefox', 'and to Firefox');
+$started = [];
+$sites->Open('open-spotify-com');
+eq($started[0][0], "$bin/firefox", 'Firefox started');
+eq(is_file("$spProfile/firefox/user.js") && is_file("$spProfile/firefox/chrome/userChrome.css"), true, 'its profile is made an app window: no toolbars');
+eq(str_contains((string)file_get_contents("$spProfile/firefox/user.js"), 'user_pref("media.gmp-widevinecdm.enabled", true);'), true, 'protected media allowed');
+symlink('127.0.1.1:+' . getmypid(), "$spProfile/firefox/lock");
+eq($sites->View($sites->Get('open-spotify-com'))['running'], true, 'Firefox running by its lock');
+$started = [];
+$r = $sites->Open('open-spotify-com');
+eq([$r['started'], $r['activated'], $started, $r['note']], [false, false, [], 'The site is already open in Firefox.'], "a running Firefox isn't started again (one instance per profile)");
+unlink("$spProfile/firefox/lock");
+// Taking out with the data kept: the leftover remembers the browser and comes back with it.
+$sites->Remove('open-spotify-com', true);
+$left = $sites->All()['leftovers'];
+eq([$left[0]['slug'], $left[0]['storage']['data'] >= 2500], ['open-spotify-com', true], "a leftover, counting the browser's data");
+$restored = $sites->Restore('open-spotify-com');
+eq([$restored['engine'], $restored['browserName'], $restored['menuEntry']], ['browser', 'Firefox', true], 'it comes back opening in Firefox, in the menu');
+$sites->Remove('open-spotify-com', false);
+eq(is_dir($spProfile), false, 'deleted with the folder');
+// A snap keeps the profile in its own area: counted, and deleted with the site.
+$ls = $sites->Lookup('open.spotify.com');
+$sp = $sites->Add(['lookup' => $ls['id'], 'icon' => 'letter', 'menu' => false, 'engine' => 'browser', 'browser' => 'brave']);
+$snapDir = "$home/snap/brave/common/xe-web/open-spotify-com";
+$started = [];
+$sites->Open('open-spotify-com');
+eq($started[0][2], "--user-data-dir=$snapDir", 'Brave (a snap) gets its profile in the snap area');
+eq(is_dir($snapDir), true, 'made');
+mkdir("$snapDir/Default/Cache", 0775, true);
+file_put_contents("$snapDir/Default/Cache/f", str_repeat('c', 3000));
+file_put_contents("$snapDir/Default/Cookies", str_repeat('k', 700));
+$v = $sites->View($sites->Get('open-spotify-com'));
+eq([$v['storage']['cache'], $v['storage']['data'] - (filesize("$spProfile/icon.png") + filesize("$spProfile/site.json"))], [3000, 700], 'counted though outside the site folder');
+$sites->Remove('open-spotify-com', false);
+eq([is_dir($spProfile), is_dir($snapDir)], [false, false], 'both folders deleted');
+// A browser that's gone: the site stays, says so, and can't open until it's back or changed.
+$ls = $sites->Lookup('open.spotify.com');
+$sites->Add(['lookup' => $ls['id'], 'icon' => 'letter', 'menu' => true, 'engine' => 'browser', 'browser' => 'google-chrome']);
+unlink("$bin/google-chrome");
+Browsers::Forget();
+$v = $sites->View($sites->Get('open-spotify-com'));
+eq([$v['browserMissing'], $v['canStart'], $v['running'], $v['browserName']], [true, false, false, 'Google Chrome'], 'the browser is missing');
+throws(fn() => $sites->Open('open-spotify-com'), 409, 'so the site cannot open');
+throws(fn() => $sites->Update('open-spotify-com', ['menu' => true]), 409, 'nor get a menu entry');
+eq($sites->All()['browsers'][0]['id'], 'brave', 'the page is told which browsers are here');
+$u = $sites->Update('open-spotify-com', ['engine' => 'xe-web']);
+eq([$u['browserMissing'], $u['canStart'], $u['menuEntry']], [false, true, true], "changed to xe-web's window, it works again");
+$sites->Remove('open-spotify-com', false);
+putenv("PATH=$oldPath");
+Browsers::$snapRoot = '/snap/';
+Browsers::Forget();
 
 // ---- Development run: no app file, and the app not installed ----
 unlink("$home/.local/share/phpxe-desktop/apps/com.acidtumbleweed.xeweb/installed.json");

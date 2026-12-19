@@ -1,6 +1,7 @@
-// The manager page: look a site up, pick its icon and name, add it; the installed sites with what each keeps on disk;
-// open, rename, menu entry, new icon, clear cache, take out (keeping or deleting its data); the kept folders.
-// Everything on the page is built with textContent (a site's name and description are its own words).
+// The manager page: look a site up, pick its icon, name and what opens it (xe-web's own window, or an installed
+// browser's app window for sites that play protected media), add it; the installed sites with what each keeps on
+// disk; open, rename, menu entry, new icon, opens with, clear cache, take out (keeping or deleting its data); the kept
+// folders. Everything on the page is built with textContent (a site's name and description are its own words).
 
 const $ = (id) => document.getElementById(id);
 
@@ -40,7 +41,7 @@ function note(text, error = false) {
   n.hidden = !text;
 }
 
-let state = { sites: [], leftovers: [], totals: null, canStart: true, canMenu: true, desktop: false };
+let state = { sites: [], leftovers: [], totals: null, canStart: true, canMenu: true, browsers: [], desktop: false };
 let lookup = null;      // the current lookup (GET /api/lookup) with the picked icon
 let openMenu = null;    // the site menu that's open
 
@@ -63,13 +64,55 @@ function closeMenus() {
   if (openMenu) { openMenu.remove(); openMenu = null; }
 }
 
+// ---- What opens a site ----
+
+/** The browser that plays protected media best among the installed ones (null = none). */
+function bestBrowser() {
+  return state.browsers.find((b) => b.drm === 'yes') || state.browsers.find((b) => b.drm === 'fetches') || state.browsers[0] || null;
+}
+
+/** A select of the engines: xe-web's own window, then each installed browser's app window (+ a site's browser that's gone). */
+function engineSelect(selected, missing = null) {
+  const opts = [el('option', { value: 'xe-web', text: 'xe-web’s own window', selected: selected === 'xe-web' })];
+  for (const b of state.browsers) {
+    const kind = b.kind === 'flatpak' ? 'Flatpak, ' : b.kind === 'snap' ? 'snap, ' : '';
+    opts.push(el('option', { value: 'browser:' + b.id, text: `${b.name}’s app window (${kind}${b.note})`, selected: selected === 'browser:' + b.id }));
+  }
+  if (missing && !state.browsers.some((b) => b.id === missing.id)) opts.push(el('option', { value: 'browser:' + missing.id, text: `${missing.name}’s app window (not installed)`, selected: true }));
+  return el('select', {}, opts);
+}
+
+function engineOf(select) {
+  const v = select.value;
+  return v === 'xe-web' ? { engine: 'xe-web', browser: null } : { engine: 'browser', browser: v.slice('browser:'.length) };
+}
+
+function engineKey(s) {
+  return s.engine === 'browser' ? 'browser:' + s.browser : 'xe-web';
+}
+
+function changeEngine(card, s) {
+  const sel = engineSelect(engineKey(s), s.engine === 'browser' ? { id: s.browser, name: s.browserName } : null);
+  const form = el('form', { class: 'rename' }, [sel, el('button', { class: 'small primary', type: 'submit', text: 'Save' }), el('button', { class: 'small', type: 'button', text: 'Cancel', onclick: () => form.remove() })]);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    form.remove();
+    if (sel.value !== engineKey(s)) act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/update`, engineOf(sel)), 'Changed what opens the site');
+  });
+  card.append(form);
+  sel.focus();
+}
+
 function siteCard(s) {
   const info = el('div', { class: 'info' }, [
     el('div', { class: 'name', text: s.name, title: s.description || s.url }),
-    el('div', { class: 'host', text: s.host + (s.menuEntry ? ' · in the menu' : '') }),
+    el('div', { class: 'host' }, [
+      el('span', { text: s.host + (s.engine === 'browser' ? ` · in ${s.browserName}` : '') + (s.menuEntry ? ' · in the menu' : '') }),
+      s.browserMissing ? el('span', { class: 'warn', text: ` · ${s.browserName} isn’t installed` }) : null,
+    ]),
     storageLine(s),
   ]);
-  const openBtn = el('button', { class: 'small primary', type: 'button', text: s.running ? 'Show' : 'Open', onclick: () => act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/open`, {}), s.running ? '' : `Opening ${s.name}…`) });
+  const openBtn = el('button', { class: 'small primary', type: 'button', text: s.running ? 'Show' : 'Open', disabled: s.browserMissing, title: s.browserMissing ? `${s.browserName} isn’t installed here. Change what opens the site, or install it.` : null, onclick: () => act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/open`, {}), s.running ? '' : `Opening ${s.name}…`) });
   const more = el('button', { class: 'more', type: 'button', title: 'More', 'aria-label': 'More', text: '⋯' });
   const card = el('article', { class: 'card site', 'data-slug': s.slug }, [iconOf(s), info, el('div', { class: 'side' }, [s.running ? el('span', { class: 'state', title: 'Open now', text: '●' }) : null, openBtn, more])]);
   more.addEventListener('click', (e) => {
@@ -80,9 +123,10 @@ function siteCard(s) {
     const item = (label, fn, opts = {}) => el('button', { type: 'button', class: opts.danger ? 'danger' : null, disabled: opts.disabled, onclick: () => { closeMenus(); fn(); } }, [label]);
     openMenu = el('div', { class: 'menu' }, [
       item('Rename…', () => rename(card, s)),
-      item(s.menuEntry ? 'Take out of the applications menu' : 'Put in the applications menu', () => act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/update`, { menu: !s.menuEntry }), s.menuEntry ? 'Menu entry taken out' : 'Menu entry written'), { disabled: !s.menuEntry && !state.canMenu }),
+      item(s.menuEntry ? 'Take out of the applications menu' : 'Put in the applications menu', () => act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/update`, { menu: !s.menuEntry }), s.menuEntry ? 'Menu entry taken out' : 'Menu entry written'), { disabled: !s.menuEntry && !(s.engine === 'browser' ? !s.browserMissing : state.canMenu) }),
       item('Update icon and description', () => act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/refresh`, {}), 'Icon and description updated')),
       item('Change the start address…', () => changeUrl(card, s)),
+      item('Opens with…', () => changeEngine(card, s), { disabled: s.running }),
       el('hr'),
       item('Clear its cache', () => act(() => api(`/api/sites/${encodeURIComponent(s.slug)}/clear`, {}), 'Cache cleared'), { disabled: s.running }),
       item('Open in the browser', () => { if (window.phpxe) phpxe.shell.open(s.url); else window.open(s.url, '_blank', 'noopener'); }),
@@ -181,13 +225,24 @@ function renderLookup() {
   const l = lookup;
   const preview = el('img', { class: 'preview', src: iconUrl(l, l.pick), alt: '' });
   const nameInput = el('input', { type: 'text', value: l.name, placeholder: 'Name', spellcheck: 'false' });
-  const menuCheck = el('input', { type: 'checkbox', id: 'menu-check', checked: state.canMenu, disabled: !state.canMenu });
+  const best = bestBrowser();
+  const engineSel = engineSelect(l.protected && best ? 'browser:' + best.id : 'xe-web');
+  engineSel.id = 'engine-select';
+  const menuCheck = el('input', { type: 'checkbox', id: 'menu-check' });
+  const syncMenu = () => {
+    const can = engineOf(engineSel).engine === 'browser' || state.canMenu;
+    if (!can) menuCheck.checked = false;
+    else if (menuCheck.disabled) menuCheck.checked = true;
+    menuCheck.disabled = !can;
+    menuCheck.nextElementSibling.textContent = can ? 'Put it in the applications menu' : 'Menu entries need the installed app (this is a development run)';
+  };
+  engineSel.addEventListener('change', syncMenu);
   const iconButtons = [...l.icons.map((i) => iconChoice(l, String(i.n), `${i.size} px`, preview)), iconChoice(l, 'letter', 'Letter', preview)];
   const addBtn = el('button', { class: 'primary', type: 'button', text: l.existing ? 'Add another copy' : 'Add' });
   addBtn.addEventListener('click', async () => {
     addBtn.disabled = true;
     try {
-      const site = await api('/api/sites', { lookup: l.id, icon: l.pick, name: nameInput.value, url: l.url, menu: menuCheck.checked });
+      const site = await api('/api/sites', { lookup: l.id, icon: l.pick, name: nameInput.value, url: l.url, menu: menuCheck.checked, ...engineOf(engineSel) });
       lookup = null;
       renderLookup();
       $('url').value = '';
@@ -205,11 +260,22 @@ function renderLookup() {
     l.existing ? el('p', { class: 'muted', text: `Already added as “${l.existing.name}”. Another copy has its own sign-ins and storage.` }) : null,
     el('div', { class: 'field' }, [el('span', { class: 'lbl', text: 'Icon' }), el('div', { class: 'icons' }, iconButtons)]),
     el('div', { class: 'field' }, [el('label', { class: 'lbl', for: 'name-input', text: 'Name' }), nameInput]),
-    el('label', { class: 'check' }, [menuCheck, el('span', { text: state.canMenu ? 'Put it in the applications menu' : 'Menu entries need the installed app (this is a development run)' })]),
+    el('div', { class: 'field' }, [el('label', { class: 'lbl', for: 'engine-select', text: 'Opens with' }), engineSel, el('p', { class: 'muted small', text: engineNote(l, best) })]),
+    el('label', { class: 'check' }, [menuCheck, el('span', { text: '' })]),
     el('div', { class: 'actions' }, [addBtn, el('button', { class: 'plain', type: 'button', text: 'Cancel', onclick: () => { lookup = null; renderLookup(); } })]),
   ].filter(Boolean));
   nameInput.id = 'name-input';
+  menuCheck.disabled = true;
+  syncMenu();
   box.hidden = false;
+}
+
+/** Why a site would open in a browser: protected media (DRM), which xe-web's own window (WebKitGTK) can't play. */
+function engineNote(l, best) {
+  if (l.protected && best) return `${l.protected} plays protected media (DRM), which xe-web’s own window can’t show. In ${best.name}’s app window it plays through the browser’s own Widevine, and the site still gets its own icon, menu entry and storage here.`;
+  if (l.protected) return `${l.protected} plays protected media (DRM), which xe-web’s own window can’t show. Install Chrome, Brave, Edge, Vivaldi, Opera or Firefox and the site can open in that browser’s app window instead.`;
+  if (state.browsers.length) return 'A browser’s app window is for sites that play protected media (music and video services), which xe-web’s own window can’t.';
+  return 'Sites that play protected media (music and video services) need a browser’s app window; none was found on this computer.';
 }
 
 function iconUrl(l, pick) {

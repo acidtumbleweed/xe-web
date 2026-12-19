@@ -27,9 +27,19 @@ pages' scripts.
   full screen never shows it. Keyboard: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+1…9, Ctrl+R / F5,
   Alt+←/→, Alt+Home, Ctrl++/−/0, F11, Ctrl+N, Ctrl+Shift+B. The ⋯ menu has the same plus Copy link, Open in the
   browser and Manage sites.
+- **Sites that play protected media** (Spotify, Netflix, Disney+, Prime Video, Apple Music…) open in an installed
+  browser's app window instead: Chrome, Brave, Edge, Vivaldi or Opera (Widevine built in), Chromium (when its Widevine
+  component is installed) or Firefox (it fetches Widevine itself the first time). xe-web's own windows are WebKitGTK,
+  which has no Widevine on the desktop, so those streams can't play in them. The lookup says when a site is one of
+  those and picks the best browser found; **Opens with** (in a site's ⋯ menu, or when adding it) changes it for any
+  site. The browser keeps the site's profile inside xe-web's own folder for the site (a snap's in
+  `~/snap/<browser>/common/xe-web/<site>`, the one place a snap may write), so the site still has one icon, one menu
+  entry (the browser in app mode with the site's window class, so the dock groups it) and one lot of storage here,
+  counted, cleared and deleted per site like any other. Nothing is copied or worked around: the browser plays the
+  stream with its own licensed Widevine, for your own account there.
 - **A menu entry per site**: `~/.local/share/applications/com.acidtumbleweed.xeweb.<site>.desktop` with the site's
-  icon, which runs xe-web with `--profile=<site>`. The window's class is the same name, so the dock groups the site's
-  windows under its own icon and you can pin it like any app.
+  icon, which runs xe-web with `--profile=<site>` (or the site's browser in app mode). The window's class is the same
+  name, so the dock groups the site's windows under its own icon and you can pin it like any app.
 - **Storage per site**: everything a site keeps (sign-ins, local storage, service workers, its cache) lives in
   `~/.local/share/com.acidtumbleweed.xeweb/profiles/<site>/`. The manager shows the cache part (what the site can
   download again) and the site data apart, clears the cache alone, and when you take a site out asks whether to keep
@@ -56,10 +66,15 @@ A site's window from the command line: `xe-web --profile=<site>` (the slug the m
   when a site has no icon worth using. The person picks the icon and the name before the site is added.
 - `src/Registry.php` is `sites.json`; `src/Sites.php` does everything the manager does; `src/Storage.php` sizes a
   profile folder, splitting WebKit's cache folders (`WebKitCache`, `CacheStorage`, …: the same list phpxe-desktop's
-  cache cleanup uses) from the rest; `src/DesktopEntry.php` writes the `.desktop` file and the hicolor icon the way
-  phpxe-desktop installs an app's own; `src/Launcher.php` starts the app's own file (`PHPXE_APP_FILE`) with
-  `--profile=<slug>` (detached), and talks to a running profile through phpxe-desktop's control socket
-  (`app.activate`) to tell whether it's open and to bring it forward.
+  cache cleanup uses) and a browser's (`Default/Cache`, `cache2`, …) from the rest; `src/DesktopEntry.php` writes the
+  `.desktop` file and the hicolor icon the way phpxe-desktop installs an app's own; `src/Launcher.php` starts the
+  app's own file (`PHPXE_APP_FILE`) with `--profile=<slug>` (detached), and talks to a running profile through
+  phpxe-desktop's control socket (`app.activate`) to tell whether it's open and to bring it forward.
+- `src/Browsers.php` finds the browsers that can open a site in an app window (on the PATH, as a Flatpak export, as a
+  snap), knows which sites play protected media, starts each browser on its own profile for the site (Chromium
+  family: `--app= --user-data-dir= --class=`; Firefox: `--no-remote --profile` with a `user.js` and `userChrome.css`
+  that hide its toolbars and allow DRM; a Flatpak gets access to the folder), tells whether it's open (Chromium's
+  `SingletonLock`, Firefox's `lock`: links naming the process) and brings its window forward (xdotool or wmctrl, X11).
 - The bar (`public/js/bar.js`) is phpxe-desktop's **views**: the window's page takes the top 36 px
   (`window.setBar`), the site's pages are views under it, and `view.newWindow` events (with `kind` popup or link)
   decide tab or window by `public/js/site.js`'s same-site rule (registrable domains: `mail.google.com` and

@@ -4,8 +4,9 @@ namespace App;
 
 /**
  * A site's place in the applications menu: ~/.local/share/applications/<class>.desktop (Exec = xe-web's installed
- * command with --profile=<slug>, StartupWMClass = the class phpxe-desktop gives that profile's windows, so the dock
- * groups them under this entry) and its icon in the hicolor theme, the way phpxe-desktop installs an app's own.
+ * command with --profile=<slug>, or the site's browser in app mode; StartupWMClass = the class the site's windows
+ * get, so the dock groups them under this entry) and its icon in the hicolor theme, the way phpxe-desktop installs
+ * an app's own.
  */
 final class DesktopEntry
 {
@@ -30,10 +31,10 @@ final class DesktopEntry
     }
 
     /**
-     * Writes the entry and the icon ($iconPng = a PNG file, square; none = no Icon line). $exec is the command that
-     * starts xe-web (the installed command's path).
+     * Writes the entry and the icon ($iconPng = a PNG file, square; none = no Icon line). $argv is what starts the
+     * site: xe-web's installed command with --profile=<slug>, or a browser with its app-window arguments.
      */
-    public function Write(array $site, string $class, string $exec, ?string $iconPng): void
+    public function Write(array $site, string $class, array $argv, ?string $iconPng): void
     {
         $field = fn(string $s) => trim(str_replace(["\n", "\r"], ' ', $s));
         $lines = [
@@ -41,7 +42,7 @@ final class DesktopEntry
             'Type=Application',
             'Name=' . $field($site['name']),
             'Comment=' . $field($site['description'] !== '' ? $site['description'] : $site['host']),
-            'Exec=' . self::Quote($exec) . ' --profile=' . $site['slug'],
+            'Exec=' . self::Exec($argv),
             'Terminal=false',
             'StartupWMClass=' . $class,
             'Categories=Network;',
@@ -89,6 +90,15 @@ final class DesktopEntry
             if (is_resource($p))
                 proc_close($p);
         }
+    }
+
+    /** An Exec line: the program quoted (as phpxe-desktop writes it), the arguments as they are when they're plain, else quoted too. */
+    public static function Exec(array $argv): string
+    {
+        $out = [];
+        foreach (array_values($argv) as $i => $a)
+            $out[] = $i > 0 && preg_match('~^[A-Za-z0-9_@+=:,./-]+$~', $a) ? $a : self::Quote($a);
+        return implode(' ', $out);
     }
 
     /** A program path in an Exec line, as phpxe-desktop writes it: quoted, with " ` $ \ escaped and % doubled, then the .desktop escaping of \. */

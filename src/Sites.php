@@ -11,8 +11,12 @@ use Phpxe\Desktop\Desktop;
  * deleting its data) and the leftover folders of sites taken out with their data kept, which can come back.
  *
  * Folders: {data}/sites.json (the registry), {data}/profiles/<slug>/ (phpxe-desktop's profile folder: webview/ is
- * the site's web storage, icon.png its window icon, site.json a copy of its record), {cache}/lookups/<id>/ (icons
- * found by a lookup, until one is picked).
+ * the site's web storage, icon.png its window icon, site.json a copy of its record, <browser id>/ the profile a
+ * browser keeps when the site opens in one), {cache}/lookups/<id>/ (icons found by a lookup, until one is picked).
+ *
+ * Engines: a site opens in xe-web's own window (engine xe-web: phpxe-desktop with --profile=<slug>) or, when it plays
+ * protected media that WebKitGTK can't (Spotify, Netflix…), in an installed browser's app window (engine browser +
+ * the browser's id: Browsers). Either way the site is one record, one icon, one menu entry and one lot of storage.
  */
 final class Sites
 {
@@ -73,6 +77,7 @@ final class Sites
         $typedScheme = (bool)preg_match('~^\s*[a-z][a-z0-9+.-]*://~i', $input);
         $info = $this->info->Lookup($url, !$typedScheme);
         $info['slug'] = Registry::Slug($info['host'], array_keys($this->registry->All()));
+        $info['protected'] = Browsers::Protected($info['host']);
         $info['existing'] = null;
         foreach ($this->registry->All() as $site)
             if ($site['host'] === $info['host'])
@@ -81,8 +86,9 @@ final class Sites
     }
 
     /**
-     * Adds a site from a lookup: ['lookup' => id, 'icon' => n | 'letter', 'name' => …, 'url' => …, 'menu' => bool].
-     * A kept folder from a site taken out before (the same slug) is used again: its sign-ins come back.
+     * Adds a site from a lookup: ['lookup' => id, 'icon' => n | 'letter', 'name' => …, 'url' => …, 'menu' => bool,
+     * 'engine' => xe-web | browser, 'browser' => id]. A kept folder from a site taken out before (the same slug) is
+     * used again: its sign-ins come back.
      */
     public function Add(array $in): array
     {
@@ -96,9 +102,10 @@ final class Sites
         $iconFile = $this->info->IconFile($lookup['id'], (string)($in['icon'] ?? 'letter'));
         if ($iconFile === null)
             throw new Problem('That icon isn\'t among the lookup\'s.', 400);
+        [$engine, $browser] = $this->Engine($in);
         $slug = Registry::Slug($lookup['host'], array_keys($this->registry->All()));
         $dir = $this->ProfileDir($slug);
-        $reused = is_dir("$dir/webview");
+        $reused = is_dir("$dir/webview") || ($browser !== null && is_dir("$dir/$browser"));
         if (!is_dir($dir))
             mkdir($dir, 0775, true);
         copy($iconFile, "$dir/icon.png");
@@ -110,12 +117,69 @@ final class Sites
             'description' => $lookup['description'],
             'color' => $lookup['color'],
             'menu' => !isset($in['menu']) || (bool)$in['menu'],
+            'engine' => $engine,
+            'browser' => $browser,
             'added' => gmdate('c'),
         ];
         $this->Save($site);
         $view = $this->View($site);
         $view['reused'] = $reused;
         return $view;
+    }
+
+    /** The engine asked for: [xe-web, null] (the default) or [browser, an installed browser's id]. */
+    private function Engine(array $in): array
+    {
+        $engine = (string)($in['engine'] ?? 'xe-web');
+        if ($engine === 'xe-web' || $engine === '')
+            return ['xe-web', null];
+        if ($engine !== 'browser')
+            throw new Problem('A site opens in xe-web\'s own window or in a browser\'s app window: engine xe-web or browser.', 400);
+        $id = (string)($in['browser'] ?? '');
+        $found = $id === '' ? (Browsers::Detected()[0] ?? null) : Browsers::Find($id);
+        if ($found === null)
+            throw new Problem($id === '' || !isset(Browsers::KNOWN[$id]) ? 'No browser that can open a site in an app window was found on this computer.' : Browsers::KNOWN[$id]['name'] . ' isn\'t installed here (or isn\'t on the PATH).', 400);
+        return ['browser', $found['id']];
+    }
+
+    /** The browser a site opens in, with the folder it keeps the site's profile in (dir); null for a site in xe-web's window or when the browser isn't installed. */
+    public function BrowserOf(array $site): ?array
+    {
+        if (($site['engine'] ?? 'xe-web') !== 'browser')
+            return null;
+        $b = Browsers::Find((string)($site['browser'] ?? ''));
+        return $b === null ? null : $b + ['dir' => Browsers::DataDir($b, $this->ProfileDir($site['slug']), $site['slug'])];
+    }
+
+    /**
+     * The browser profile to count and clear for a site: ['dir', 'family'], from the installed browser, else from
+     * what's on disk (a browser that's gone still left its folder); null for a site in xe-web's window.
+     */
+    private function BrowserStore(array $site): ?array
+    {
+        if (($site['engine'] ?? 'xe-web') !== 'browser' || !isset(Browsers::KNOWN[$site['browser'] ?? '']))
+            return null;
+        $id = $site['browser'];
+        $known = Browsers::KNOWN[$id];
+        $b = $this->BrowserOf($site);
+        if ($b !== null)
+            return ['dir' => $b['dir'], 'family' => $known['family']];
+        $dir = $this->ProfileDir($site['slug']) . "/$id";
+        if (!is_dir($dir) && $known['snap'] !== null && is_dir(Browsers::SnapDir($known['snap'], $site['slug'])))
+            $dir = Browsers::SnapDir($known['snap'], $site['slug']);
+        return ['dir' => $dir, 'family' => $known['family']];
+    }
+
+    /** What starts the site from its menu entry: xe-web's installed command with the profile, or its browser in app mode; null when neither is there. */
+    private function MenuArgv(array $site): ?array
+    {
+        if (($site['engine'] ?? 'xe-web') === 'browser')
+        {
+            $b = $this->BrowserOf($site);
+            return $b === null ? null : Browsers::Argv($b, $b['dir'], $site['url'], $this->ClassOf($site['slug']));
+        }
+        $exec = $this->launcher->Command();
+        return $exec === null ? null : [$exec, '--profile=' . $site['slug']];
     }
 
     /** Writes the record (registry + the folder's copy) and the menu entry, or takes the entry away. */
@@ -127,9 +191,9 @@ final class Sites
             mkdir($dir, 0775, true);
         file_put_contents("$dir/site.json", json_encode($site, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
         $class = $this->ClassOf($site['slug']);
-        $exec = $this->launcher->Command();
-        if ($site['menu'] && $exec !== null)
-            $this->entries->Write($site, $class, $exec, is_file("$dir/icon.png") ? "$dir/icon.png" : null);
+        $argv = $site['menu'] ? $this->MenuArgv($site) : null;
+        if ($argv !== null)
+            $this->entries->Write($site, $class, $argv, is_file("$dir/icon.png") ? "$dir/icon.png" : null);
         else
             $this->entries->Delete($class);
     }
@@ -164,6 +228,7 @@ final class Sites
             'totals' => ['cache' => $cache, 'data' => $data, 'total' => $cache + $data, 'human' => Storage::Human($cache + $data)],
             'canStart' => $this->launcher->Argv(null) !== null,
             'canMenu' => $this->launcher->Command() !== null,
+            'browsers' => Browsers::Listed(),
             'desktop' => Desktop::IsDesktop(),
         ];
     }
@@ -176,20 +241,39 @@ final class Sites
         return $site;
     }
 
-    /** A site's record for the page: + storage, class, running, iconUrl, menuEntry. */
+    /** A site's record for the page: + storage, class, running, iconUrl, menuEntry, engine, browser (name, missing), canStart. */
     public function View(array $site): array
     {
         $dir = $this->ProfileDir($site['slug']);
-        $storage = Storage::Of($dir);
+        $storage = Storage::Of($dir, $this->BrowserStore($site));
         $storage['human'] = ['cache' => Storage::Human($storage['cache']), 'data' => Storage::Human($storage['data']), 'total' => Storage::Human($storage['total'])];
         $icon = "$dir/icon.png";
+        $engine = $site['engine'] ?? 'xe-web';
+        $browser = $engine === 'browser' ? $this->BrowserOf($site) : null;
         return $site + [
+            'engine' => $engine,
+            'browser' => null,
             'class' => $this->ClassOf($site['slug']),
             'storage' => $storage,
-            'running' => $this->launcher->Running($site['slug']),
+            'running' => $this->IsRunning($site),
             'icon' => is_file($icon) ? '/icon?slug=' . rawurlencode($site['slug']) . '&v=' . filemtime($icon) : null,
             'menuEntry' => $this->entries->Exists($this->ClassOf($site['slug'])),
+        ] + [
+            'browserName' => $engine === 'browser' ? (Browsers::KNOWN[$site['browser'] ?? '']['name'] ?? (string)$site['browser']) : null,
+            'browserMissing' => $engine === 'browser' && $browser === null,
+            'canStart' => $engine === 'browser' ? $browser !== null : $this->launcher->Argv(null) !== null,
         ];
+    }
+
+    /** Is the site open: its xe-web window (the profile's control socket) or its browser (the profile's lock)? */
+    private function IsRunning(array $site): bool
+    {
+        if (($site['engine'] ?? 'xe-web') === 'browser')
+        {
+            $b = $this->BrowserOf($site);
+            return $b !== null && Browsers::Running($b, $b['dir']);
+        }
+        return $this->launcher->Running($site['slug']);
     }
 
     /** Profile folders of sites that aren't in the registry (taken out with their data kept), each with what its site.json remembers. */
@@ -203,8 +287,9 @@ final class Sites
             if (!Registry::ValidSlug($slug) || isset($known[$slug]))
                 continue;
             $saved = is_file("$dir/site.json") ? json_decode((string)file_get_contents("$dir/site.json"), true) : null;
-            $saved = is_array($saved) ? $saved : [];
-            $storage = Storage::Of($dir);
+            $saved = is_array($saved) ? $saved : ['slug' => $slug];
+            $saved['slug'] = $slug;
+            $storage = Storage::Of($dir, $this->BrowserStore($saved));
             $storage['human'] = ['cache' => Storage::Human($storage['cache']), 'data' => Storage::Human($storage['data']), 'total' => Storage::Human($storage['total'])];
             $out[] = [
                 'slug' => $slug,
@@ -213,7 +298,7 @@ final class Sites
                 'host' => (string)($saved['host'] ?? ''),
                 'storage' => $storage,
                 'icon' => is_file("$dir/icon.png") ? '/icon?leftover=' . rawurlencode($slug) . '&v=' . filemtime("$dir/icon.png") : null,
-                'running' => $this->launcher->Running($slug),
+                'running' => $this->IsRunning($saved),
             ];
         }
         return $out;
@@ -247,10 +332,23 @@ final class Sites
 
     // region Changing
 
-    /** Rename, change the start address or the menu entry: ['name' => …, 'url' => …, 'menu' => bool], each optional. */
+    /**
+     * Rename, change the start address, the menu entry or the engine: ['name' => …, 'url' => …, 'menu' => bool,
+     * 'engine' => …, 'browser' => …], each optional. The engine changes only while the site is closed.
+     */
     public function Update(string $slug, array $in): array
     {
         $site = $this->Get($slug);
+        if (array_key_exists('engine', $in) || array_key_exists('browser', $in))
+        {
+            [$engine, $browser] = $this->Engine(['engine' => $in['engine'] ?? ($site['engine'] ?? 'xe-web'), 'browser' => $in['browser'] ?? ($site['browser'] ?? '')]);
+            if ($engine !== ($site['engine'] ?? 'xe-web') || $browser !== ($site['browser'] ?? null))
+            {
+                $this->NotRunning($site);
+                $site['engine'] = $engine;
+                $site['browser'] = $browser;
+            }
+        }
         if (array_key_exists('name', $in))
         {
             $name = SiteInfo::Clean((string)$in['name'], 80);
@@ -269,8 +367,8 @@ final class Sites
         if (array_key_exists('menu', $in))
         {
             $site['menu'] = (bool)$in['menu'];
-            if ($site['menu'] && $this->launcher->Command() === null)
-                throw new Problem('A menu entry needs the installed app (xe-web isn\'t installed, or this is a development run).', 409);
+            if ($site['menu'] && $this->MenuArgv($site) === null)
+                throw new Problem(($site['engine'] ?? 'xe-web') === 'browser' ? 'A menu entry needs the site\'s browser, which isn\'t installed here.' : 'A menu entry needs the installed app (xe-web isn\'t installed, or this is a development run).', 409);
         }
         $this->Save($site);
         return $this->View($site);
@@ -299,28 +397,39 @@ final class Sites
     public function ClearCache(string $slug): array
     {
         $site = $this->Get($slug);
-        $this->NotRunning($slug);
-        Storage::ClearCache($this->ProfileDir($slug));
+        $this->NotRunning($site);
+        Storage::ClearCache($this->ProfileDir($slug), $this->BrowserStore($site));
         return $this->View($site);
     }
 
     /** Takes a site out: its entry and menu entry go; its folder (sign-ins, settings, cache) goes too unless $keepData. Not while it's open. */
     public function Remove(string $slug, bool $keepData): void
     {
-        $this->Get($slug);
-        $this->NotRunning($slug);
+        $site = $this->Get($slug);
+        $this->NotRunning($site);
         $this->registry->Drop($slug);
         $this->entries->Delete($this->ClassOf($slug));
         if (!$keepData)
-            Storage::DeleteTree($this->ProfileDir($slug));
+            $this->DeleteData($site);
+    }
+
+    /** Deletes a site's folder, and a browser profile it keeps outside it (a snap's: only ever a folder of xe-web's own there). */
+    private function DeleteData(array $site): void
+    {
+        $dir = $this->ProfileDir($site['slug']);
+        $store = $this->BrowserStore($site);
+        if ($store !== null && !Storage::Inside($store['dir'], $dir) && str_contains($store['dir'], '/xe-web/') && is_dir($store['dir']))
+            Storage::DeleteTree($store['dir']);
+        Storage::DeleteTree($dir);
     }
 
     /** Deletes a leftover folder for good. */
     public function RemoveLeftover(string $slug): void
     {
-        $this->Leftover($slug);
-        $this->NotRunning($slug);
-        Storage::DeleteTree($this->ProfileDir($slug));
+        $l = $this->Leftover($slug);
+        $saved = $l['saved'];
+        $this->NotRunning($saved);
+        $this->DeleteData($saved);
     }
 
     /** Brings a leftover back as an installed site, from the record its folder kept. */
@@ -329,7 +438,8 @@ final class Sites
         $l = $this->Leftover($slug);
         if ($l['url'] === null)
             throw new Problem('That folder doesn\'t remember its site. Add the site again instead: a site at the same address gets this folder back.', 409);
-        $saved = json_decode((string)file_get_contents($this->ProfileDir($slug) . '/site.json'), true);
+        $saved = $l['saved'];
+        $engine = ($saved['engine'] ?? '') === 'browser' && isset(Browsers::KNOWN[$saved['browser'] ?? '']) ? 'browser' : 'xe-web';
         $site = [
             'slug' => $slug,
             'url' => $l['url'],
@@ -337,26 +447,35 @@ final class Sites
             'name' => $l['name'],
             'description' => SiteInfo::Clean((string)($saved['description'] ?? ''), 200),
             'color' => Icons::Hex((string)($saved['color'] ?? '')) ?? Icons::Color($l['host']),
-            'menu' => !empty($saved['menu']) && $this->launcher->Command() !== null,
+            'menu' => !empty($saved['menu']),
+            'engine' => $engine,
+            'browser' => $engine === 'browser' ? $saved['browser'] : null,
             'added' => gmdate('c'),
         ];
+        $site['menu'] = $site['menu'] && $this->MenuArgv($site) !== null;
         $this->Save($site);
         return $this->View($site);
     }
 
+    /** A leftover's view + 'saved' = what its site.json remembers (at least the slug). */
     private function Leftover(string $slug): array
     {
         if (!Registry::ValidSlug($slug) || $this->registry->Find($slug) !== null || !is_dir($this->ProfileDir($slug)))
             throw new Problem('There\'s no leftover folder called that.', 404);
         foreach ($this->Leftovers() as $l)
             if ($l['slug'] === $slug)
+            {
+                $saved = is_file($this->ProfileDir($slug) . '/site.json') ? json_decode((string)file_get_contents($this->ProfileDir($slug) . '/site.json'), true) : null;
+                $l['saved'] = (is_array($saved) ? $saved : []) + ['slug' => $slug];
+                $l['saved']['slug'] = $slug;
                 return $l;
+            }
         throw new Problem('There\'s no leftover folder called that.', 404);
     }
 
-    private function NotRunning(string $slug): void
+    private function NotRunning(array $site): void
     {
-        if ($this->launcher->Running($slug))
+        if ($this->IsRunning($site))
             throw new Problem('The site is open. Close its window first.', 409);
     }
 
@@ -370,9 +489,37 @@ final class Sites
         $site = $this->Get($slug);
         if ($url !== null && !Http::IsWeb($url))
             throw new Problem('That isn\'t a web address.', 400);
+        if (($site['engine'] ?? 'xe-web') === 'browser')
+            return $this->OpenInBrowser($site, $url);
         if ($this->launcher->Activate($slug))
             return ['started' => false, 'activated' => true, 'note' => $url !== null ? 'The site is already open; its window came forward.' : null];
         $this->launcher->Start($slug, $url !== null ? '/?url=' . rawurlencode($url) : null);
+        return ['started' => true, 'activated' => false, 'note' => null];
+    }
+
+    /**
+     * Opens a site in its browser's app window (the browser's own profile for it, made on the first start). Open
+     * already: its window comes forward where the desktop lets us (xdotool or wmctrl on X11); otherwise a Chromium
+     * browser gets the address as another app window, and Firefox (one instance per profile) is left as it is.
+     */
+    private function OpenInBrowser(array $site, ?string $url): array
+    {
+        $b = $this->BrowserOf($site);
+        if ($b === null)
+        {
+            $name = Browsers::KNOWN[$site['browser'] ?? '']['name'] ?? 'Its browser';
+            throw new Problem("$name isn't installed here (or isn't on the PATH), so the site can't open. Install it, or change what the site opens with.", 409);
+        }
+        $class = $this->ClassOf($site['slug']);
+        if (Browsers::Running($b, $b['dir']))
+        {
+            if (Browsers::Activate($class))
+                return ['started' => false, 'activated' => true, 'note' => $url !== null ? 'The site is already open; its window came forward.' : null];
+            if ($b['family'] === 'firefox')
+                return ['started' => false, 'activated' => false, 'note' => "The site is already open in {$b['name']}."];
+        }
+        Browsers::Prepare($b, $b['dir']);
+        $this->launcher->Run(Browsers::Argv($b, $b['dir'], $url ?? $site['url'], $class));
         return ['started' => true, 'activated' => false, 'note' => null];
     }
 

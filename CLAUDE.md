@@ -27,6 +27,23 @@ curl), vanilla JS (no build step), phpxe pages compiled into build/. README.md h
   `<n>.png`, `letter.png`, swept after a day) until `Sites::Add` copies the picked icon. Icons: `Icons::Decode`
   (GD + the ICO reader), `Icons::Square` to a hicolor size (`Icons::SIZES`: a folder named for any other size is
   never found by the icon theme), `Icons::Letter` fallback. A site that can't be reached still adds (`fetched` false).
+- **Engines** (record `engine` xe-web | browser + `browser` id; `Browsers`): a site that plays protected media
+  (`Browsers::PROTECTED` host suffixes → `Lookup` `protected`) opens in an installed browser's app window (`KNOWN` in
+  order of preference: Chrome, Brave, Edge, Vivaldi, Opera, Chromium, Firefox; found on the PATH, as a Flatpak export
+  (`flatpak` on the PATH + exports/bin/<id>) or a snap (its command resolves under `$snapRoot`); `Detected()`,
+  memoized, `Forget()`; the page gets `Listed()` in `All()` `browsers`; `Engine()` validates adds/updates, 400). The
+  browser's profile = `Browsers::DataDir`: `<profile>/<browser id>`, a snap's `~/snap/<name>/common/xe-web/<slug>`
+  (the one place it may write; `DeleteData` deletes it only under `/xe-web/`). `Storage::Of/ClearCache` take it as
+  `['dir', 'family']` (`Sites::BrowserStore`, from what's on disk when the browser is gone) with `BROWSER_CACHE` per
+  family. Start = `Browsers::Argv` (Chromium `--app= --user-data-dir= --class=<WM class>` + no first run; Firefox
+  `--no-remote --class --name --profile --new-window` after `Prepare()` writes `user.js` + `chrome/userChrome.css`;
+  Flatpak `flatpak run --filesystem=<dir> <id>`) through `Launcher::Run` (detached, like Start); the menu entry's Exec
+  is the same argv (`DesktopEntry::Exec`: program quoted, plain arguments bare; no installed command needed, so
+  `canMenu` only matters for xe-web sites). Running = `Browsers::Running` (Chromium `SingletonLock` host-pid, Firefox
+  `lock` ip:+pid, the pid alive); activating = `Activate(class)` with xdotool, else wmctrl (X11 only); a running
+  Chromium that can't be brought forward gets the address as another window, Firefox (one instance per profile)
+  isn't started twice. A browser that's gone: `browserMissing`, `canStart` false, Open/menu 409; `Update` changes
+  engine/browser only while the site is closed. Never copy or ship Widevine: the browser plays with its own.
 - **The bar page** (`pages/window.html` + `public/js/bar.js`): `/` with a profile, or `/window` for windows the bar
   opens itself. Tab-or-window = `site.js` `sameSite` against the installed site's address and the opener tab's
   (about:blank/empty = a tab); `kind` link = behind, popup = in front; a window for another site = `window.open('/window',
