@@ -10,7 +10,9 @@ const SHORTCUTS = [
   'ctrl+t', 'ctrl+w', 'ctrl+shift+t', 'ctrl+tab', 'ctrl+shift+tab', 'ctrl+pageup', 'ctrl+pagedown',
   'ctrl+1', 'ctrl+2', 'ctrl+3', 'ctrl+4', 'ctrl+5', 'ctrl+6', 'ctrl+7', 'ctrl+8', 'ctrl+9',
   'ctrl+r', 'f5', 'alt+left', 'alt+right', 'alt+home', 'ctrl+plus', 'ctrl+equal', 'ctrl+minus', 'ctrl+0', 'f11', 'ctrl+n', 'escape',
+  'ctrl+shift+b',
 ];
+const BAR_KEY = 'xe-web:bar';   // localStorage (this site's own storage): 'always' = the bar stays with one tab too
 
 const $ = (id) => document.getElementById(id);
 const tabsEl = $('tabs');
@@ -22,6 +24,9 @@ let tabs = [];            // {view, title, url, icon, loading, progress, canGoBa
 let active = null;        // the shown view's id
 let closed = [];          // addresses of closed tabs, for Ctrl+Shift+T
 let fullscreen = false;
+let barAlways = false;    // the bar with a single tab too (Ctrl+Shift+B, remembered for this site)
+let barHeight = null;     // the last height given to window.setBar
+try { barAlways = localStorage.getItem(BAR_KEY) === 'always'; } catch { /* no storage: the default */ }
 
 async function api(path, body) {
   const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Xe-Web': '1' }, body: JSON.stringify(body) });
@@ -83,6 +88,28 @@ function render() {
   const full = title === me.name ? me.name : title + ' – ' + me.name;
   document.title = full;
   phpxe.window.setTitle(full).catch(() => {});
+  syncBar();
+}
+
+/** The bar's height now: nothing with a single tab (unless Ctrl+Shift+B keeps it) or in full screen, else the bar, plus the menu while it's open. */
+function wantBar() {
+  if (fullscreen) return 0;
+  if (tabs.length < 2 && !barAlways) return 0;
+  return menuEl.hidden ? BAR_H : BAR_H + menuEl.offsetHeight + 8;
+}
+
+/** The one place that sizes the bar page (window.setBar): 0 hides it and the site has the whole window. */
+async function syncBar(force = false) {
+  const h = wantBar();
+  if (h === barHeight && !force) return;
+  barHeight = h;
+  await phpxe.window.setBar(h).catch(() => {});
+}
+
+function toggleBar() {
+  barAlways = !barAlways;
+  try { localStorage.setItem(BAR_KEY, barAlways ? 'always' : 'auto'); } catch { /* not remembered, then */ }
+  syncBar();
 }
 
 function add(view, url, { show: front = true } = {}) {
@@ -146,6 +173,7 @@ async function zoomBy(delta) {
 async function toggleFullscreen() {
   fullscreen = !fullscreen;
   await phpxe.window.fullscreen(fullscreen).catch(() => {});
+  syncBar(true);
 }
 
 /** A new window asked for by a page: a tab here for the same site, else a window of its own (the view moves there). */
@@ -195,6 +223,7 @@ function onShortcut({ key }) {
     case 'ctrl+minus': zoomBy(-1); break;
     case 'ctrl+0': zoomBy(0); break;
     case 'f11': toggleFullscreen(); break;
+    case 'ctrl+shift+b': toggleBar(); break;
     case 'ctrl+n': phpxe.window.open('/window', { bar: BAR_H, shortcuts: SHORTCUTS, title: me.name }); break;
     case 'escape':
       if (!menuEl.hidden) closeMenu();
@@ -231,6 +260,7 @@ function renderMenu() {
       el('button', { type: 'button', title: 'Actual size (Ctrl+0)', onclick: () => zoomBy(0) }, ['100%']),
     ]),
     item(fullscreen ? 'Leave full screen' : 'Full screen', 'F11', toggleFullscreen),
+    item((barAlways ? '✓ ' : '') + 'Keep the bar with one tab', 'Ctrl+Shift+B', toggleBar),
     el('hr'),
     item('Manage sites…', '', () => api('/api/manage', {}).catch((e) => console.warn(e))),
   ];
@@ -243,14 +273,14 @@ async function openMenu() {
   renderMenu();
   menuEl.hidden = false;
   document.body.classList.add('menu-open');
-  await phpxe.window.setBar(BAR_H + menuEl.offsetHeight + 8).catch(() => {});
+  await syncBar();
 }
 
 async function closeMenu() {
   if (menuEl.hidden) return;
   menuEl.hidden = true;
   document.body.classList.remove('menu-open');
-  await phpxe.window.setBar(BAR_H).catch(() => {});
+  await syncBar();
 }
 
 async function start() {
@@ -274,10 +304,14 @@ async function start() {
   phpxe.on('view.icon', ({ view, icon }) => { const t = tab(view); if (t) { t.icon = icon || null; render(); } });
   phpxe.on('view.closed', ({ view }) => { if (tab(view)) { if (tabs.length <= 1) phpxe.window.close(); else drop(view); } });
   phpxe.on('view.newWindow', newWindow);
-  phpxe.on('view.fullscreen', ({ on }) => { fullscreen = !!on; });
+  // A page's own full screen (a video): the launcher hides the bar page and shows it again after, so size it afresh then.
+  phpxe.on('view.fullscreen', ({ on }) => { fullscreen = !!on; syncBar(true); });
   phpxe.on('window.shortcut', onShortcut);
 
+  // The first window of a run has no bar yet: a height makes one (a stack for the views under this page). It's then
+  // hidden again by syncBar() (through render) until there's a second tab.
   await phpxe.window.setBar(BAR_H).catch(() => {});
+  barHeight = BAR_H;
   await phpxe.window.setShortcuts(SHORTCUTS).catch((e) => console.warn(e));
   await adopt();
   if (!tabs.length) {

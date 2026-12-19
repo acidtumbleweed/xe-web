@@ -31,8 +31,10 @@ curl), vanilla JS (no build step), phpxe pages compiled into build/. README.md h
   opens itself. Tab-or-window = `site.js` `sameSite` against the installed site's address and the opener tab's
   (about:blank/empty = a tab); `kind` link = behind, popup = in front; a window for another site = `window.open('/window',
   {bar, shortcuts})` + `view.move`. A new shortcut goes in `SHORTCUTS` + `onShortcut` + the README list. The page is
-  only the 36 px bar, so the ⋯ menu grows it while open (`openMenu`/`closeMenu` = `window.setBar`; a click on the site
-  reaches the page as `blur`, which closes it). The page's CSP is `script-src 'self'; style-src 'self'`: no inline
+  only the 36 px bar, and `syncBar()` is the one place that sizes it (`window.setBar`, called from `render`): 0 = hidden,
+  the site alone, with a single tab (unless localStorage `xe-web:bar` = always, Ctrl+Shift+B) or in full screen; else
+  36, plus the ⋯ menu's height while it's open (a click on the site reaches the page as `blur`, which closes it). The
+  launcher shows the bar page again after a page's own full screen, so `view.fullscreen` off syncs by force. The page's CSP is `script-src 'self'; style-src 'self'`: no inline
   scripts or `style=""` attributes (set styles from JS).
 - **API** (`public/index.php`): POSTs need `X-Xe-Web: 1` + a loopback Host; errors are `Problem` (status) → JSON
   `error`. Everything the pages show is built with textContent (`el()` helpers): a site's name and description are

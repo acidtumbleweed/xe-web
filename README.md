@@ -22,8 +22,11 @@ pages' scripts.
 - **A window per site**: a thin bar of tabs over the site. Links the site opens in a new window (a middle click,
   `target="_blank"`, a pop-up) become a **tab** when they're for the same site (a middle click opens it behind, a pop-up
   in front), and a **window of their own** when they're for another site. The last tab closing closes the window.
-  Keyboard: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+1…9, Ctrl+R / F5, Alt+←/→, Alt+Home,
-  Ctrl++/−/0, F11, Ctrl+N. The ⋯ menu has the same plus Copy link, Open in the browser and Manage sites.
+  **With a single tab there's no bar at all**: the site has the whole window, like an app of its own; the bar appears
+  with the second tab and goes again with it (Ctrl+Shift+B keeps it with one tab too, remembered for that site), and
+  full screen never shows it. Keyboard: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+1…9, Ctrl+R / F5,
+  Alt+←/→, Alt+Home, Ctrl++/−/0, F11, Ctrl+N, Ctrl+Shift+B. The ⋯ menu has the same plus Copy link, Open in the
+  browser and Manage sites.
 - **A menu entry per site**: `~/.local/share/applications/com.acidtumbleweed.xeweb.<site>.desktop` with the site's
   icon, which runs xe-web with `--profile=<site>`. The window's class is the same name, so the dock groups the site's
   windows under its own icon and you can pin it like any app.

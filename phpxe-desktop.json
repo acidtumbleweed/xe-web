@@ -23,7 +23,7 @@
         "background": "#f4f3ef"
     },
     "requires": {
-        "phpxe-desktop": ">=0.5.26"
+        "phpxe-desktop": ">=0.5.27"
     },
     "build": {
         "mode": "bundled",
