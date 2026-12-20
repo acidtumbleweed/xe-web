@@ -6,7 +6,9 @@ namespace App;
  * A site's place in the applications menu: ~/.local/share/applications/<class>.desktop (Exec = xe-web's installed
  * command with --profile=<slug>, or the site's browser in app mode; StartupWMClass = the class the site's windows
  * get, so the dock groups them under this entry) and its icon in the hicolor theme, the way phpxe-desktop installs
- * an app's own.
+ * an app's own. A site kept out of the menu still has the entry, hidden (NoDisplay=true): the desktop takes a
+ * window's icon from the entry that matches its class (on Wayland from nowhere else), so without one the site's
+ * windows get the generic icon in the dock and the window switcher.
  */
 final class DesktopEntry
 {
@@ -25,6 +27,12 @@ final class DesktopEntry
         return is_file($this->File($class));
     }
 
+    /** Is the site in the applications menu (an entry that isn't hidden)? */
+    public function Listed(string $class): bool
+    {
+        return $this->Exists($class) && !preg_match('/^NoDisplay=true\s*$/m', (string)file_get_contents($this->File($class)));
+    }
+
     public function File(string $class): string
     {
         return "{$this->applications}/$class.desktop";
@@ -32,9 +40,10 @@ final class DesktopEntry
 
     /**
      * Writes the entry and the icon ($iconPng = a PNG file, square; none = no Icon line). $argv is what starts the
-     * site: xe-web's installed command with --profile=<slug>, or a browser with its app-window arguments.
+     * site: xe-web's installed command with --profile=<slug>, or a browser with its app-window arguments. Not
+     * $listed = hidden from the menu (NoDisplay), there for the window's icon alone.
      */
-    public function Write(array $site, string $class, array $argv, ?string $iconPng): void
+    public function Write(array $site, string $class, array $argv, ?string $iconPng, bool $listed = true): void
     {
         $field = fn(string $s) => trim(str_replace(["\n", "\r"], ' ', $s));
         $lines = [
@@ -44,6 +53,7 @@ final class DesktopEntry
             'Comment=' . $field($site['description'] !== '' ? $site['description'] : $site['host']),
             'Exec=' . self::Exec($argv),
             'Terminal=false',
+            ...($listed ? [] : ['NoDisplay=true']),
             'StartupWMClass=' . $class,
             'Categories=Network;',
             'X-Xe-Web-Site=' . $field($site['url']),

@@ -5,7 +5,9 @@ curl), vanilla JS (no build step), phpxe pages compiled into build/. README.md h
 
 - **One site = one phpxe-desktop profile**: the slug (`Registry::Slug`: the host with dashes, `www.` dropped, `-2`
   when taken; must satisfy `Registry::ValidSlug` = phpxe-desktop's profile rule) is the `--profile=` name, the end of
-  the WM class `<id>.<slug>` (`Sites::ClassOf`), the menu entry's name and the profile folder
+  the WM class `<id>.<slug>` (`Sites::ClassOf`), the desktop entry's name (written by `Sites::Save` whenever something
+  can start the site from it; `NoDisplay=true` when the site isn't in the menu, since the desktop takes a window's icon
+  from the entry matching its class and, on Wayland, from nowhere else; `menuEntry` = `DesktopEntry::Listed`) and the profile folder
   `{data}/profiles/<slug>/` (phpxe-desktop puts the site's web storage in its `webview/`; xe-web adds `icon.png`
   (the window icon, read by the launcher) and `site.json` (a copy of the record, so a kept folder remembers its site)).
   The registry is `{data}/sites.json`. Outside the desktop `{data}` = `$XDG_DATA_HOME/com.acidtumbleweed.xeweb`

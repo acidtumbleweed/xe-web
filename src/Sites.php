@@ -182,7 +182,11 @@ final class Sites
         return $exec === null ? null : [$exec, '--profile=' . $site['slug']];
     }
 
-    /** Writes the record (registry + the folder's copy) and the menu entry, or takes the entry away. */
+    /**
+     * Writes the record (registry + the folder's copy) and the desktop entry: listed in the applications menu when
+     * the site is, hidden otherwise (the desktop takes the window's icon from it either way). No entry only when
+     * nothing could start the site from one (no installed command, the browser gone).
+     */
     private function Save(array $site): void
     {
         $this->registry->Put($site);
@@ -191,9 +195,9 @@ final class Sites
             mkdir($dir, 0775, true);
         file_put_contents("$dir/site.json", json_encode($site, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
         $class = $this->ClassOf($site['slug']);
-        $argv = $site['menu'] ? $this->MenuArgv($site) : null;
+        $argv = $this->MenuArgv($site);
         if ($argv !== null)
-            $this->entries->Write($site, $class, $argv, is_file("$dir/icon.png") ? "$dir/icon.png" : null);
+            $this->entries->Write($site, $class, $argv, is_file("$dir/icon.png") ? "$dir/icon.png" : null, (bool)$site['menu']);
         else
             $this->entries->Delete($class);
     }
@@ -266,7 +270,7 @@ final class Sites
             'storage' => $storage,
             'running' => $this->IsRunning($site),
             'icon' => is_file($icon) ? '/icon?slug=' . rawurlencode($site['slug']) . '&v=' . filemtime($icon) : null,
-            'menuEntry' => $this->entries->Exists($this->ClassOf($site['slug'])),
+            'menuEntry' => $this->entries->Listed($this->ClassOf($site['slug'])),
         ] + [
             'browserName' => $engine === 'browser' ? (Browsers::KNOWN[$site['browser'] ?? '']['name'] ?? (string)$site['browser']) : null,
             'browserMissing' => $engine === 'browser' && $browser === null,

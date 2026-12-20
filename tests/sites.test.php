@@ -307,12 +307,13 @@ eq($launcher->Running('example-org'), false, 'gone again');
 // ---- Changing ----
 $u = $sites->Update('example-org', ['name' => 'Ex', 'menu' => false]);
 eq([$u['name'], $u['menu'], $u['menuEntry']], ['Ex', false, false], 'renamed and out of the menu');
-eq(is_file($entry), false, 'the .desktop file is gone');
-eq(glob("$home/.local/share/icons/hicolor/*/apps/com.acidtumbleweed.xeweb.example-org.png"), [], 'and its icon');
+eq([is_file($entry), str_contains((string)file_get_contents($entry), "\nNoDisplay=true\n")], [true, true], 'the .desktop file stays, hidden from the menu: the desktop takes the window icon from it');
+eq(is_file("$home/.local/share/icons/hicolor/128x128/apps/com.acidtumbleweed.xeweb.example-org.png"), true, 'with the icon in the theme');
 throws(fn() => $sites->Update('example-org', ['name' => '  ']), 400, 'a name is needed');
 throws(fn() => $sites->Update('example-org', ['url' => 'ftp://x']), 400, 'a web address is needed');
 $u = $sites->Update('example-org', ['url' => 'https://app.example.org/start', 'menu' => true]);
 eq([$u['url'], $u['host'], $u['menuEntry']], ['https://app.example.org/start', 'app.example.org', true], 'a new start address and back in the menu');
+eq(str_contains((string)file_get_contents($entry), 'NoDisplay'), false, 'shown again');
 eq(str_contains((string)file_get_contents($entry), "\nName=Ex\n"), true, 'the entry carries the new name');
 $pages['https://app.example.org/start'] = ['url' => 'https://app.example.org/start', 'type' => 'text/html', 'body' => '<html><head><title>App</title><meta name="description" content="Fresh words"><link rel="icon" sizes="64x64" href="/i64.png"></head></html>'];
 $pages['https://app.example.org/i64.png'] = ['url' => 'https://app.example.org/i64.png', 'type' => 'image/png', 'body' => $pngIcon(64, 0x112233)];
@@ -547,6 +548,7 @@ eq([$all['canStart'], $all['canMenu']], [true, false], 'a dev run can start (the
 $l4 = $devSites->Lookup('plain.test');
 $added = $devSites->Add(['lookup' => $l4['id'], 'icon' => 'letter', 'menu' => true]);
 eq($added['menuEntry'], false, 'asked for a menu entry, none without a command');
+eq(is_file("$home/.local/share/applications/com.acidtumbleweed.xeweb.plain-test.desktop"), false, 'not even a hidden one: nothing could start the site from it');
 throws(fn() => $devSites->Update('plain-test', ['menu' => true]), 409, 'and it says why');
 $started = [];
 $devSites->Open('plain-test');
