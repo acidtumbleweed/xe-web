@@ -92,6 +92,11 @@ A site's window from the command line: `xe-web --profile=<site>` (the slug the m
   through `src/Api.php`, so they stay JSON when PHP has something to say: a warning is logged (the launcher's
   `~/.cache/com.acidtumbleweed.xeweb/logs/php.log`) and listed in the answer's `warnings`, a fatal error is a 500
   with the message, which the page shows.
+- A site window's own output (what WebKit, GStreamer and the launcher said; a page's process crashing while a video
+  plays) goes to `~/.cache/com.acidtumbleweed.xeweb/logs/launcher.log` with phpxe-desktop newer than 0.5.29, since the
+  window has no terminal. A page whose process dies three times in a minute is left stopped with a page saying so;
+  video trouble is usually the computer's decoder or driver under WebKit: in xe-control's settings for app windows,
+  turn hardware video decoding off first, then the DMA-BUF renderer, then compositing.
 
 ## Developing
 
