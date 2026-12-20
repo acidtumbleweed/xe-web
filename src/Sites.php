@@ -502,6 +502,7 @@ final class Sites
         $site = $this->Get($slug);
         if ($url !== null && !Http::IsWeb($url))
             throw new Problem('That isn\'t a web address.', 400);
+        $this->EnsureEntry($site);
         if (($site['engine'] ?? 'xe-web') === 'browser')
             return $this->OpenInBrowser($site, $url);
         if ($this->launcher->Activate($slug))
@@ -540,6 +541,24 @@ final class Sites
         Browsers::MarkStarting($b['dir']);
         $this->launcher->Run($argv);
         return ['started' => true, 'activated' => false, 'note' => null];
+    }
+
+    /**
+     * The desktop takes a window's icon from the entry whose StartupWMClass is the window's class, so a site needs
+     * its entry even out of the menu (hidden). Sites added before xe-web wrote hidden ones (0.1.3) have none while
+     * they're out of the menu, and their windows showed the generic icon: opening a site writes the entry it lacks
+     * first, since the entry has to be there before the window appears. A saved site keeps its entry in step (Save).
+     */
+    private function EnsureEntry(array $site): void
+    {
+        $class = $this->ClassOf($site['slug']);
+        if ($this->entries->Exists($class))
+            return;
+        $argv = $this->MenuArgv($site);
+        if ($argv === null)
+            return;
+        $dir = $this->ProfileDir($site['slug']);
+        $this->entries->Write($site, $class, $argv, is_file("$dir/icon.png") ? "$dir/icon.png" : null, (bool)$site['menu']);
     }
 
     /** Opens the manager (the app without a profile) from a site's window. */

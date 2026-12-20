@@ -41,7 +41,8 @@ pages' scripts.
   icon, which runs xe-web with `--profile=<site>` (or the site's browser in app mode). The window's class is the same
   name, so the dock groups the site's windows under its own icon and you can pin it like any app. A site you keep out
   of the applications menu still has the entry, hidden: the desktop takes a window's icon from the entry that matches
-  it (on Wayland from nowhere else), so without one the site's windows would get the generic icon.
+  it (on Wayland from nowhere else), so without one the site's windows would get the generic icon. Opening a site
+  writes the entry it lacks first (sites added by older versions had none while out of the menu).
 - **Storage per site**: everything a site keeps (sign-ins, local storage, service workers, its cache) lives in
   `~/.local/share/com.acidtumbleweed.xeweb/profiles/<site>/`. The manager shows the cache part (what the site can
   download again) and the site data apart, clears the cache alone, and when you take a site out asks whether to keep

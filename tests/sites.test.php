@@ -309,6 +309,15 @@ $u = $sites->Update('example-org', ['name' => 'Ex', 'menu' => false]);
 eq([$u['name'], $u['menu'], $u['menuEntry']], ['Ex', false, false], 'renamed and out of the menu');
 eq([is_file($entry), str_contains((string)file_get_contents($entry), "\nNoDisplay=true\n")], [true, true], 'the .desktop file stays, hidden from the menu: the desktop takes the window icon from it');
 eq(is_file("$home/.local/share/icons/hicolor/128x128/apps/com.acidtumbleweed.xeweb.example-org.png"), true, 'with the icon in the theme');
+// A site from before 0.1.3, out of the menu, has no entry at all: opening it writes the hidden one first, so the window gets its icon.
+unlink($entry);
+$started = [];
+$r = $sites->Open('example-org');
+eq([$r['started'], is_file($entry), str_contains((string)file_get_contents($entry), "\nNoDisplay=true\n")], [true, true, true], 'opening a site writes the entry it lacks, hidden since the site is out of the menu');
+eq(str_contains((string)file_get_contents($entry), "\nName=Ex\n"), true, 'with the site\'s current name');
+eq(is_file("$home/.local/share/icons/hicolor/128x128/apps/com.acidtumbleweed.xeweb.example-org.png"), true, 'and the icon back in the theme');
+$sites->Open('example-org');
+eq(count($started), 2, 'an entry that\'s there is left alone (no error, started as usual)');
 throws(fn() => $sites->Update('example-org', ['name' => '  ']), 400, 'a name is needed');
 throws(fn() => $sites->Update('example-org', ['url' => 'ftp://x']), 400, 'a web address is needed');
 $u = $sites->Update('example-org', ['url' => 'https://app.example.org/start', 'menu' => true]);
