@@ -1,7 +1,7 @@
 {
     "id": "com.acidtumbleweed.xeweb",
     "name": "xe-web",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "description": "Web sites as desktop apps: each with its own window, tabs, icon, menu entry and storage, managed in one place.",
     "docroot": "public",
     "entry": "public/index.php",
